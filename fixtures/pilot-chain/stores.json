@@ -1,0 +1,30 @@
+{
+  "stores": [
+    {
+      "abbrev": "AAA",
+      "name": "ALPHA",
+      "description": "Negozio sintetico Alpha",
+      "address": "Via Esempio, 1",
+      "province": "AA",
+      "city": "CITTÀ ESEMPIO",
+      "zipCode": "20000",
+      "latitude": 45.0,
+      "longitude": 9.0,
+      "laEsse": false,
+      "closed": false
+    },
+    {
+      "abbrev": "BBB",
+      "name": "BETA",
+      "description": "Negozio sintetico Beta",
+      "address": "Via Modello, 2",
+      "province": "BB",
+      "city": "CITTÀ MODELLO",
+      "zipCode": "20001",
+      "latitude": 45.1,
+      "longitude": 9.1,
+      "laEsse": false,
+      "closed": false
+    }
+  ]
+}

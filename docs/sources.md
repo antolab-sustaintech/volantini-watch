@@ -1,0 +1,188 @@
+# Source policy and feasibility
+
+Retailer names and concrete hostnames are intentionally generalized in this public document. The two candidates are called **Pilot Chain** (structured JSON) and **Secondary Chain** (PDF/viewer). Reviewed endpoints must be revalidated when their adapters are configured.
+
+## Policy
+
+First-party chain/retailer sources are the default. Aggregator sources are excluded, including third-party scraper code that targets them.
+
+A chain name is not a blanket approval. Every host and endpoint used by an adapter must pass this review:
+
+1. A good-faith search for applicable usage conditions is documented. If terms are found, record the URL/review date and follow them. If they cannot be found, record `terms_not_found`; this alone does not indefinitely block a limited owner-only technical spike.
+2. robots.txt checked for the exact host/path.
+3. Public access only: no credentials, CAPTCHA bypass, IP-block evasion, or private app API abuse.
+4. Request volume minimized and rate-limited; honest User-Agent; conditional requests when available.
+5. Extracted commercial facts and source links only—no retained flyer PDFs/images.
+6. Stable store/publication ids, dates, scope, and source-page references identified.
+7. Partial failure and stale coverage are observable.
+8. An independent enable/kill switch exists.
+
+If terms clearly prohibit the intended automated collection, the adapter remains disabled unless permission is obtained. robots.txt permission alone is not legal authorization. Downloading a PDF rather than scraping HTML does not remove the need for review.
+
+### When terms cannot be found
+
+`terms_not_found` means **no known prohibition**, not “permitted” or “legally cleared.” A limited owner-only technical spike may proceed when the public robots rules allow the relevant paths and there is no discovered automation ban, provided that the adapter:
+
+- Uses only public flyer/store endpoints needed for the spike—no accounts, private app APIs, or authenticated ecommerce flows.
+- Makes one low-volume daily scan, avoids concurrent bursts, caches unchanged content, and backs off on errors/rate limits.
+- Stops for the run on CAPTCHAs, access-control responses, or explicit blocking and never works around them.
+- Stores only extracted facts and source links, not flyer media.
+- Remains non-public and non-commercial, with an independent kill switch.
+- Rechecks terms/robots before production use, adding friends, or expanding endpoint coverage.
+
+## Review status
+
+Initial review: **2026-12-04**. Public-endpoint technical spike: **2026-12-09**.
+
+A good-faith search did not locate applicable usage conditions. The public robots rules for the inspected flyer paths are permissive. The status is `terms_not_found`, not confirmation of permission.
+
+No account, authenticated ecommerce flow, CAPTCHA, blocked endpoint, complete flyer download, or third-party scraper implementation was used. No flyer media was saved.
+
+## Pilot decision
+
+**Pilot Chain is selected for M1.** Its public store catalogue and offer grid expose structured JSON with stable ids, coordinates, prices, dates, and promotion mechanics. This allows a parser-first adapter and avoids making multimodal PDF extraction the first critical dependency.
+
+Secondary Chain remains the second-source candidate. Its public viewer API provides publication/page metadata and a PDF, but the inspected weekly publication returned no structured product list, so it requires PDF/vision extraction and further store/regional-selection work.
+
+## Pilot Chain findings
+
+Public first-party paths reviewed:
+
+- Flyer/promotions: `/it-it/promozioni/volantini.html`
+- Stores: `/it-it/negozi.html`
+- robots.txt: `/robots.txt`
+
+### Public store catalogue
+
+`GET {pilot-chain-host}/services/istituzionale35/all-stores.json`
+
+The 2026-12-09 response contained 202 store records with:
+
+- Stable short `abbrev` used by promotion URLs/APIs
+- Name/description, city, province, CAP
+- Latitude and longitude
+- `closed`, brand/format flags, departments, and services
+
+A single daily or less-frequent catalogue refresh is sufficient initially; opening hours and departments do not need to be imported.
+
+### Store-selected publications and links
+
+A public store selector is available as:
+
+`{pilot-chain-host}/it-it/promozioni/volantini.<abbrev-lowercase>.html`
+
+The returned page identifies the selected store and gives direct links for each promotion:
+
+- Digital offer grid: `/it-it/promozioni/volantini/volantino-digitale.<promotion-slug>.<abbrev>.<promotion-id>.html`
+- Browsable flyer where available: a separate `/volantino.<...>.html` link
+
+The generic flyer HTML also exposes `data-cod-promo`, title, and validity dates. These ids and direct links satisfy the initial publication identity/source-link requirements.
+
+### Public structured offers
+
+Endpoint shape:
+
+```text
+GET {pilot-chain-host}/services/istituzionale35/digital-grid
+    .condition:nav_menu
+    .abbrev:{store-abbrev}
+    .page:{zero-based-page}
+    .rows:{page-size}
+    .codPromo:{promotion-id}.json
+```
+
+The selected-store sample returned `status: OK`, `item_found`, and an `items` array. Item fields include:
+
+- Stable product `code` and store/promotion-specific `id`
+- Product `title`
+- Base `prezzo` and `promozioni_prezzoPromo`
+- Promotion start/end dates
+- Percentage discount and complex/mechanic codes
+- Multibuy fields such as `paghi`, `nonPaghi`, and `portiVia`
+- Dietary/product flags such as biological and wholemeal
+
+The adapter should parse these fields directly. Product canonicalization can remain a separate cached/shared step; no vision model is needed merely to read prices from this JSON.
+
+### Store variation confirmed
+
+For one sample promotion on 2026-12-09:
+
+- Public sample Store A reported 244 items.
+- Public sample Store B reported 237 items.
+- The first 20 product codes overlapped substantially, while store/promotion-specific item ids differed.
+
+This confirms that store scope cannot be discarded. Identical facts across stores may later be grouped into an eligible-store set, but grouping must be based on compared content rather than assumed from the promotion id.
+
+### Deferred Pilot Chain work
+
+- Determine safe page size and pagination resume behavior without downloading unnecessary pages.
+- Map only observed promotion mechanic codes to calculations; unknown mechanics remain uncomputed.
+- Derive package quantity from structured fields where present, otherwise from validated title parsing/candidate review.
+- Keep loyalty, stock, quantity, and other conditions explicit.
+- Do not access the separate ecommerce host in the in-store pilot. Online delivery eligibility requires a separate later review.
+- Recheck robots/terms before moving beyond the owner-only spike.
+
+**Status:** selected M1 pilot under the limited-spike safeguards; not production-enabled.
+
+## Secondary Chain findings
+
+Public first-party paths reviewed:
+
+- Weekly flyer page and store-information page on the primary retail host
+- robots.txt: `/robots.txt`
+- Store sitemap: `/s/it-IT/ricerca-negozio/sitemap.xml`
+
+### Stores
+
+The public store sitemap links regional/city pages and individual store pages. A city page shows the available stores; each detail page provides:
+
+- Public address, CAP, region, and coordinates in JSON-LD
+- A public Nuxt `_payload.json` containing stable `objectNumber` (format `IT<numeric-id>`) and marketing region metadata
+
+This avoids relying on frontend API credentials for the initial store model. Store-page payload parsing still needs a small, tested adapter.
+
+### Publications and viewer API
+
+The flyer overview HTML exposes stable flyer UUIDs and current/upcoming validity labels. The public viewer uses:
+
+```text
+GET {viewer-api-host}/v4/flyer
+    ?flyer_identifier={publication-uuid-or-slug}
+    &region_id={region}
+    &region_code={region}
+    &store_id={numeric-store-id}
+```
+
+The inspected weekly publication returned:
+
+- Stable UUID and separate publication/offer start/end dates
+- A public PDF URL and file size (about 30.9 MB for that publication)
+- 72 page records with numbers, dimensions, links, and search `keyWords`
+- Region metadata
+- An empty structured `products` list in that sample
+
+Therefore, Secondary Chain needs PDF/page vision extraction rather than a simple product JSON parser. Page `keyWords` may help validation/search but must not be assumed to be complete or correctly scoped to each product.
+
+The viewer API host's `/robots.txt` returned 404 during the spike (no published robots directives); a related public ESI host allowed all. These observations are recorded, not treated as legal permission.
+
+### Regional behavior still unresolved
+
+Requests for the same weekly UUID using two different store/region inputs returned the same region `65`, page-text hash, and PDF URL. This does **not** prove that the inputs were honored; it may be fallback/default behavior. Store-aware overview/viewer selection must be understood before claiming Secondary Chain local coverage.
+
+### Deferred Secondary Chain work
+
+- Determine the supported store/region selection flow without relying on private APIs or access workarounds.
+- Compare two genuinely available regional publications and record eligible-store mapping.
+- Prefer one PDF per new content version over downloading all page images.
+- Estimate extraction cost/page batches and manually validate page references.
+- Keep the secondary adapter disabled until those checks pass.
+
+**Status:** second-source candidate; technical feasibility partially established, local scope and extraction cost still open.
+
+## Fixtures and media
+
+Tests use synthetic data or minimal factual field-shape excerpts. The synthetic fixtures in `fixtures/pilot-chain/` contain no real products, stores, prices, images, or complete source responses.
+
+Do not commit complete flyer PDFs, page images, or product-image corpora. Do not use external scraper repositories as implementation references.
+
+Notifications link back to the original source/page. Displaying a retailer-hosted image URL, if ever enabled, requires a separate terms/availability review; storing crops or uploading flyer media to Telegram is not part of the plan.

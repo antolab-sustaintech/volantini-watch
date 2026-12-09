@@ -1,0 +1,61 @@
+{
+  "item_found": 3,
+  "items": [
+    {
+      "id": "synthetic-aaa-001",
+      "code": "SYN0001",
+      "title": "Marca Esempio Fusilli 500 g",
+      "prezzo": 1.2,
+      "promozioni_prezzoPromo": [0.9],
+      "promozioni_scontoPercentuale": ["25"],
+      "promozioni_codMeccanica": ["M002"],
+      "promozioni_codMeccanicaComplessa": ["M002"],
+      "promozioni_desMeccanica": ["Sconto %"],
+      "promozioni_dataInizioPromoArticolo": ["2027-01-07T00:00:00Z"],
+      "promozioni_dataFinePromoArticolo": ["2027-01-13T00:00:00Z"],
+      "promozioni_paghi": [0],
+      "promozioni_nonPaghi": [0],
+      "promozioni_portiVia": [0],
+      "flgIntegrale": false,
+      "flgBiologico": false
+    },
+    {
+      "id": "synthetic-aaa-002",
+      "code": "SYN0002",
+      "title": "Marca Esempio Fusilli 1 kg",
+      "prezzo": 2.2,
+      "promozioni_prezzoPromo": [1.6],
+      "promozioni_scontoPercentuale": ["27"],
+      "promozioni_codMeccanica": ["M002"],
+      "promozioni_codMeccanicaComplessa": ["M002"],
+      "promozioni_desMeccanica": ["Sconto %"],
+      "promozioni_dataInizioPromoArticolo": ["2027-01-07T00:00:00Z"],
+      "promozioni_dataFinePromoArticolo": ["2027-01-13T00:00:00Z"],
+      "promozioni_paghi": [0],
+      "promozioni_nonPaghi": [0],
+      "promozioni_portiVia": [0],
+      "flgIntegrale": false,
+      "flgBiologico": false
+    },
+    {
+      "id": "synthetic-aaa-003",
+      "code": "SYN0003",
+      "title": "Marca Modello Additivo bucato liquido 1 L",
+      "prezzo": 6.0,
+      "promozioni_prezzoPromo": [0.0],
+      "promozioni_scontoPercentuale": [""],
+      "promozioni_codMeccanica": ["M008"],
+      "promozioni_codMeccanicaComplessa": ["M008"],
+      "promozioni_desMeccanica": ["3x2 sintetico"],
+      "promozioni_dataInizioPromoArticolo": ["2027-01-07T00:00:00Z"],
+      "promozioni_dataFinePromoArticolo": ["2027-01-13T00:00:00Z"],
+      "promozioni_paghi": [2],
+      "promozioni_nonPaghi": [1],
+      "promozioni_portiVia": [3],
+      "flgIntegrale": false,
+      "flgBiologico": false
+    }
+  ],
+  "status": "OK",
+  "error_code": 200
+}

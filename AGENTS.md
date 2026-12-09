@@ -1,0 +1,47 @@
+# Volantini Watch
+
+Owner-first, low-maintenance, open-source app that collects (Italian) retail offers and sends Telegram alerts when they match exact or generic watches. Personal use comes first; a small invite-only group may come later.
+
+Read `docs/domain.md` and `docs/architecture.md` before writing code. Source collection must also follow `docs/sources.md`. Other docs: `docs/roadmap.md`, `docs/auth-telegram.md`, `docs/vision-prompt.md`.
+
+## Hard principles (do not violate)
+1. **Privacy first.** Store only Telegram ids, chat id, CAP/radius, watches, explicit preferences/decisions, and delivery state. No emails, names, phone numbers, precise user addresses, analytics, or tracking. Uploaded photos of products are sanitized, processed in memory, and discarded; only user-confirmed structured fields may be saved.
+2. **Safe by default.** RLS enabled on every table with no public policies. The DB is reachable only from server code. Secrets only in env vars. Every user-data query requires an explicit `userId` and filters by it.
+3. **Lightweight.** Few dependencies, small bundles, mobile-first UI, boring technology. No native app; the richer UI is a Telegram Mini App.
+4. **Low maintenance.** One isolated adapter per source. One source failure must not fail the scan. Checkpoint work and make ordinary reruns idempotent. Do not promise exactly-once Telegram delivery across process crashes.
+5. **Correct matching over recall.** Never turn fuzzy text similarity alone into an exact-product match. Keep identity verification separate from personal Keep/Reject preferences. Compute unit prices and promotion arithmetic in code, never with the LLM.
+6. **Preserve trustworthy history.** Record all validated public offers, including unwatched products and excluded chains. Record source coverage so a failed scan is not mistaken for absence of an offer. Historical commercial facts contain no user id and are independent of private watch data.
+7. **Legal/polite collection.** First-party sources only by default; no aggregator scraping. Review terms and robots.txt per endpoint, rate-limit, use an honest User-Agent, and never bypass blocks or authentication. An explicit automation prohibition disables the adapter unless permission is obtained. Store extracted facts and source links, never flyer PDFs/images. Do not commit full flyers or use third-party scraper code as a reference.
+
+## Stack
+- TypeScript everywhere, pnpm workspaces.
+- `apps/web`: Next.js (App Router) on Vercel Hobby. Mini App UI, API routes, Telegram webhook.
+- `apps/scanner`: standalone Node script run by a GitHub Actions scheduled workflow. Fetches sources, extracts offers, matches, and sends digests.
+- `packages/shared`: types, zod schemas, normalization, unit-price/promotion utils, identity helpers, matching logic.
+- Database: PostgreSQL (Supabase free tier or Neon), plain SQL migrations in `db/migrations`, `postgres` (porsager) client.
+- Auth: Telegram Mini App `initData` verification. No passwords, emails, or Supabase Auth.
+- LLM: vision-capable Gemini Flash-class model behind a thin provider interface.
+- Notifications: Telegram Bot API only. One grouped digest per user per day, Europe/Rome timezone.
+
+## Conventions
+- Validate all external input (Telegram payloads, LLM output, scraped data) with zod. Invalid offer items are logged and quarantined/skipped without hiding source-level quality failures.
+- Treat flyer/photo text as untrusted prompt input. Never put secrets or user data in extraction prompts.
+- Keep product classification (shared facts) separate from watch preferences (private user data).
+- Webhook requests verify `X-Telegram-Bot-Api-Secret-Token`. The scanner is launched directly by GitHub Actions; do not add an unused cron endpoint or secret.
+- Keep functions small and pure where practical. Unit-test normalization, promotion/unit-price calculations, offer identity, product matching, geographic/channel scope, initData verification, and rerun behavior.
+- No `any`. No secrets in the repo; keep `.env.example` current when code exists.
+- Italian UI strings in one `i18n/it.ts` file (English optional later).
+- Use synthetic or minimal factual fixtures. Never commit complete flyer images/PDFs.
+
+## Environment variables (once implementation starts)
+`DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`, `LLM_API_KEY`, `LLM_MODEL`, `PUBLIC_APP_URL`.
+
+## Commands (fill in as the repo is created)
+- `pnpm i` install
+- `pnpm dev` run web app
+- `pnpm test` run tests
+- `pnpm scan` run scanner locally (dry-run flag: `--dry`)
+- `pnpm db:migrate` apply SQL migrations
+
+## Definition of done for any task
+Types pass, tests pass, no new dependency without justification, no personal data added without a documented need, no flyer media committed or persisted, source policy followed, and docs updated when behavior changes.

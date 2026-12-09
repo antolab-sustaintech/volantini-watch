@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Builds and generated output
+.next/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and local tooling
+*.log
+.cache/
+.turbo/
+.vercel/
+.DS_Store
+
+# Temporary/source downloads (never commit flyer media)
+tmp/
+.tmp/
+downloads/
+fixtures/**/downloads/

@@ -1,0 +1,90 @@
+# Roadmap
+
+Each milestone must produce a usable, verifiable increment. Do not build both candidate adapters or the full UI before validating one real end-to-end flow. Retailer names are intentionally generalized in public docs; see `docs/sources.md` for the candidate definitions.
+
+## M0 — Source feasibility and domain documentation — completed 2026-12-09
+
+- [x] Discard the obsolete draft schema and rewrite the domain/architecture documents.
+- [x] Inspect real publications for both candidate chains using selected public sample stores.
+- [x] Document the good-faith usage-conditions search and public host/endpoint review. Terms remain `terms_not_found`, so the limited-spike safeguards in `docs/sources.md` apply.
+- [x] Verify Pilot Chain's store directory, stable ids, coordinates, store variation, publication links, and structured offer data.
+- [x] Record Secondary Chain's store metadata, viewer/PDF structure, and unresolved regional-selection behavior.
+- [x] Choose **Pilot Chain**, avoiding PDF/vision extraction as the first critical dependency.
+- [x] Prepare synthetic/minimal fixtures without committing complete flyers or images.
+
+**Outcome:** M0 is complete for an owner-only Pilot Chain technical spike. This is not a claim of legal clearance or production approval. An explicit prohibition discovered later is a stop, not a technical challenge to bypass.
+
+## M1 — Foundation and Pilot Chain extraction
+
+- pnpm workspace (`apps/web`, `apps/scanner`, `packages/shared`), lint, typecheck, Vitest, and `.env.example`.
+- Initial PostgreSQL migration based on `docs/domain.md` and the confirmed Pilot Chain source shape.
+- Store/CAP import and source-check records.
+- Pilot Chain adapter with polite fetching, checkpoints, independent enable/kill switch, pagination, and synthetic-fixture tests.
+- Parse structured offer fields directly; keep product canonicalization separate from source parsing.
+- Code-based normalization, multipack/promotion calculations, offer identity, eligible-store scopes, and historical observations.
+- `pnpm scan --dry` and ordinary rerun/idempotency tests.
+
+**Done when:** a real selected-store publication is manually reviewed for extraction quality; unchanged reruns create no duplicates; failures and partial extraction are visible; unknown mechanics remain uncomputed; no flyer media is persisted.
+
+## M2 — Owner-only matching and Telegram digest
+
+- Owner onboarding, CAP/default radius, account chain exclusions.
+- Basic exact/brand/generic watch management and recurrence.
+- Channel/location/chain filters, target-price behavior, and structured mandatory matching.
+- Direct, needs-verification, and alternative outcomes kept separate.
+- Basic Keep/Reject and identity-verification callback actions.
+- Generic aggregation and one grouped Europe/Rome daily digest with source links.
+- Explicit digest/delivery state and safe ordinary retries.
+
+**Done when:** the owner receives one useful real week of digests; false exact matches are treated as serious defects; normal reruns do not repeat alerts; private queries are scoped by user id.
+
+## M3 — Secondary Chain as the second adapter
+
+- Resolve the supported public store/region selection flow before enabling the adapter.
+- Refresh Secondary Chain store metadata from public store pages.
+- Extract current publications from the public viewer/PDF using page batches and source-page references.
+- Compare genuine regional/store variants rather than assuming selection parameters worked.
+- Estimate and cap extraction cost; validate page `keyWords` only as auxiliary evidence.
+- Confirm one adapter's failure does not affect Pilot Chain.
+
+**Done when:** Secondary Chain works through the same domain/matching pipeline with manually reviewed extraction and verified local scope, without source-specific shortcuts in core logic.
+
+## M4 — Mini App, catalogue corrections, and photo search
+
+### M4a — Mini App
+
+- Verified `initData` APIs and structured watch editing.
+- Preference/decision management and candidate verification.
+- Current offers, all-offers views, and basic advertised-price history.
+- Owner tools for aliases and product merge/split corrections.
+- Online-source coverage only through separately reviewed public endpoints.
+
+### M4b — Photo search
+
+- Client downscale/EXIF removal plus server-side sanitization and request limits.
+- Structured product identification and editable candidate confirmation.
+- Separate actions for one-off offer search and saving a watch.
+- Optional barcode support where available; no reverse-image corpus.
+
+**Done when:** all APIs reject forged/stale auth; product corrections remain auditable; photos are not persisted by the application; only confirmed structured fields are saved.
+
+## M5 — Analysis and more sources
+
+- Charts/CSV export and transparent promotion-cadence statistics.
+- Additional chains, online sources, or one-time retailer sale pages, one independently reviewed and shippable adapter at a time.
+- Storage/retention review based on actual usage.
+- Prediction experiments only after sufficient clean coverage; no ML requirement.
+
+## M6 — Friends
+
+- Atomic hashed single-use expiring invites.
+- Reassess source terms/robots and operating exposure before inviting users.
+- Authorization/isolation tests with a second Telegram account.
+- Per-user rate limits and final privacy notice, including transient vision processing.
+- Documented backup encryption/retention/deletion policy before storing friends' data.
+
+**Done when:** a second account can join, sees only its own private data, and can delete it; shared public offer history remains non-personal.
+
+## Explicitly deferred
+
+Aggregator scraping, reverse-image search, stored flyer crops, native apps, public signup, per-item CAP/travel locations, advanced automatic taxonomy, and ML-based prediction.
