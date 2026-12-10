@@ -2,7 +2,9 @@
 
 ## Status and boundaries
 
-M0 validated the domain concepts in `docs/domain.md`. The M1 foundation migration is now `db/migrations/0001_foundation.sql`; it contains public source facts only and no user/profile tables. The structured Pilot Chain adapter, live selected-store validation, offline dry-run, and two-run persistence/idempotency checks are complete.
+M0 validated the domain concepts in `docs/domain.md`. The M1 foundation migration is `db/migrations/0001_foundation.sql`; it contains public source facts only. The structured Pilot Chain adapter, live selected-store validation, offline dry-run, and two-run persistence/idempotency checks are complete.
+
+M2 adds `db/migrations/0002_owner_matching.sql` with canonical products/aliases, private owner/watch data, match/alert state, and grouped digest deliveries. The additive migration backfills aliases without rewriting M1 offer history. The owner-only bot, deterministic matcher, and outbox are implemented; real Telegram week-long validation remains pending.
 
 First-party collection rules and current source status are in `docs/sources.md`.
 
@@ -25,7 +27,8 @@ GitHub Actions ── apps/scanner
 
 - `apps/web`: Telegram webhook, authenticated Mini App APIs, watch/catalog UI.
 - `apps/scanner`: standalone scheduled Node process with source checkpoints and per-source failure isolation.
-- `packages/shared`: schemas, normalization, product/offer types, promotion calculations, matching, and scope logic.
+- `packages/shared`: schemas, normalization, product/offer types, promotion calculations, deterministic matching/scope logic, Telegram primitives, digest rendering, and Italian strings.
+- `packages/db`: server-only owner, matching, and delivery repositories. Every private helper requires an internal user id after Telegram identity resolution.
 - PostgreSQL: server-only access. No direct browser access.
 
 ## Core data concepts
@@ -56,7 +59,7 @@ Three identities must not be conflated:
 
 An unchanged extraction identity is skipped. A parser or prompt improvement can trigger reprocessing without requiring the source bytes to change.
 
-Offer identity includes source description, channel, geographic/store scope, price mechanics, conditions, and validity. Repeated scans update observation metadata rather than duplicating facts. A new promotion window is distinct from a simple extension.
+Offer identity includes source description, channel, geographic/store scope, price mechanics, conditions, and validity. Repeated scans update observation metadata rather than duplicating facts. If the source title changes while other key fields remain stable, the scanner inserts a title-variant offer linked to its own alias and marks the prior version superseded for current matching instead of retaining a stale confirmed identity. Superseded rows remain in public history. A new promotion window is distinct from a simple extension.
 
 Hash inputs require deterministic normalization and a versioned canonical serialization.
 
@@ -109,22 +112,24 @@ Online delivery uses delivery eligibility, not store radius. Online pickup uses 
 
 ## Notifications and failure semantics
 
-Telegram delivery and PostgreSQL writes cannot be atomic. The implementation uses explicit digest/delivery state and deduplication for normal retries. If a crash occurs around `sendMessage`, prefer at-least-once behavior (a possible rare duplicate) over recording an unsent alert and losing it.
+Telegram delivery and PostgreSQL writes cannot be atomic. The implementation persists one logical digest per user/Rome date, its alert items, and Telegram-sized outbox chunks before calling `sendMessage`. A delivery is marked sent only after Telegram accepts it. Atomic, expiring delivery claims prevent overlapping ordinary scanner runs from sending the same chunk; abandoned claims become retryable. Marking a chunk sent and completing its parent digest is one transaction, and later runs reconcile fully delivered pending parents. If a crash occurs around `sendMessage`, this gives at-least-once behavior (a possible rare duplicate) rather than recording an unsent alert and losing it. Unique digest/item/match state deduplicates ordinary reruns; later alerts after a sent daily digest remain unassigned until the next Rome day. Pending outbox retries also run when source collection fails.
 
-Telegram callback actions identify the intended watch item. A deal matched by multiple watches must not result in an arbitrary watch being paused or closed.
+Telegram callback actions identify the intended match/watch item and are authorized against the verified sender plus explicit user id. A deal matched by multiple watches must not result in an arbitrary watch being paused or closed. Stale or inapplicable callbacks make no changes.
 
 Source failures and stale coverage are visible to the owner. A failed source never silently becomes “no offers.”
 
 ## Bot and Mini App
 
-The owner-only bot is sufficient for the first end-to-end slice:
+The M2 owner-only bot is the complete first end-to-end interface:
 
-- Onboarding and account CAP/radius
-- Basic exact/generic watch creation and list/pause/delete
-- Daily digest and source-page links
-- Keep/Reject and identity-verification actions
+- Onboarding and account CAP/radius/chain exclusions
+- Structured exact/brand/generic creation, recurrence, targets, channel/location/discovery settings, and list/pause/resume/delete
+- Daily digest, all-current-offer views, and source-page links
+- Separate Keep/Reject, identity-verification, purchase, privacy, and confirmed-profile-deletion actions
 
-The Mini App adds structured watch editing, preference management, current offers, history, catalogue corrections, and photo search. It does not need to block the first scanner/digest validation.
+Commands and webhook setup are in `docs/bot.md`; operational safeguards are in `docs/telegram-security.md`. Non-owner/private-chat violations are ignored silently without writes, incoming update payloads are not retained, and outbound responses are persisted for retry replay. Webhook registration permits only messages and callback queries.
+
+The Mini App adds richer structured editing, preference management, history, catalogue corrections, and photo search. It does not block scanner/digest validation.
 
 ## Photos and flyer media
 

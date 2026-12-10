@@ -14,5 +14,8 @@
     "build": "tsc --project tsconfig.json",
     "test": "vitest run",
     "typecheck": "tsc --project tsconfig.test.json"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

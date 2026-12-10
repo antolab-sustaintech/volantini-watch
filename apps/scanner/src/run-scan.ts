@@ -1,6 +1,14 @@
 import { readFile } from "node:fs/promises";
 import postgres, { type Sql } from "postgres";
 import {
+  countPendingDeliveries,
+  createDailyDigest,
+  matchOwnerWatches,
+  profileByTelegramId,
+  sendPendingDigests,
+} from "@volantini-watch/db";
+import { createTelegramClient, romeCalendarDate } from "@volantini-watch/shared";
+import {
   ensureSource,
   finishSourceCheck,
   recordOffer,
@@ -44,6 +52,12 @@ export interface ScanSummary {
   unitPriced: number;
   productQuery: string | null;
   productMatches: number;
+  watches: number;
+  matches: number;
+  alerts: number;
+  digestCreated: boolean;
+  messagesSent: number;
+  messagesPending: number;
   errors: string[];
   sampleOffers: OfferRecord[];
 }
@@ -118,6 +132,12 @@ async function runFixture(productFilter: string | null): Promise<ScanSummary> {
     unitPriced: offers.filter((offer) => offer.effectiveUnitPrice !== null).length,
     productQuery: productFilter,
     productMatches: filterOffers(offers, productFilter).length,
+    watches: 0,
+    matches: 0,
+    alerts: 0,
+    digestCreated: false,
+    messagesSent: 0,
+    messagesPending: 0,
     errors: [],
     sampleOffers: displayedOffers(offers, productFilter),
   };
@@ -214,6 +234,20 @@ async function processPublication(
   return { offers, inserted, seen, rejected, ignored: result.ignoredItemCount, errors };
 }
 
+async function retryOwnerDeliveries(
+  sql: Sql,
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<{ sent: number; pending: number } | null> {
+  const ownerTelegramId = env?.OWNER_TELEGRAM_ID?.trim() || process.env.OWNER_TELEGRAM_ID?.trim();
+  const owner = ownerTelegramId ? await profileByTelegramId(sql, ownerTelegramId) : null;
+  if (!owner) return null;
+  const token = env?.TELEGRAM_BOT_TOKEN?.trim() || process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const sent = token
+    ? (await sendPendingDigests(sql, owner.id, createTelegramClient({ token }))).sent
+    : 0;
+  return { sent, pending: await countPendingDeliveries(sql, owner.id) };
+}
+
 async function runLive(options: ScanOptions): Promise<ScanSummary> {
   const settings = pilotChainSettings(options.env);
   const sql = options.dryRun
@@ -227,6 +261,12 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
   let ignored = 0;
   let publicationCount = 0;
   let storeCount = 0;
+  let watches = 0;
+  let matches = 0;
+  let alerts = 0;
+  let digestCreated = false;
+  let messagesSent = 0;
+  let messagesPending = 0;
   const allOffers: OfferRecord[] = [];
 
   try {
@@ -319,6 +359,32 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
         { publications: publicationCount, offers: allOffers.length, rejected },
         errors.length > 0 ? errors.slice(0, 20).join("\n") : null,
       );
+      const ownerTelegramId = options.env?.OWNER_TELEGRAM_ID?.trim() || process.env.OWNER_TELEGRAM_ID?.trim();
+      const owner = ownerTelegramId ? await profileByTelegramId(sql, ownerTelegramId) : null;
+      if (owner) {
+        try {
+          const digestDate = romeCalendarDate();
+          const matching = await matchOwnerWatches(sql, owner.id, digestDate);
+          watches = matching.watches;
+          matches = matching.matches;
+          alerts = matching.alerts;
+          const digest = await createDailyDigest(sql, {
+            userId: owner.id,
+            digestDate,
+            sourceCheckIds: [checkId],
+          });
+          digestCreated = digest.created;
+        } catch {
+          errors.push("Matching/digest stage failed; pending deliveries were retained");
+        }
+        try {
+          const delivery = await retryOwnerDeliveries(sql, options.env);
+          messagesSent = delivery?.sent ?? 0;
+          messagesPending = delivery?.pending ?? 0;
+        } catch {
+          errors.push("Telegram delivery retry failed; pending deliveries were retained");
+        }
+      }
     }
     return {
       source: pilotSourceId,
@@ -333,6 +399,12 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       unitPriced: allOffers.filter((offer) => offer.effectiveUnitPrice !== null).length,
       productQuery: options.productFilter ?? null,
       productMatches: filterOffers(allOffers, options.productFilter ?? null).length,
+      watches,
+      matches,
+      alerts,
+      digestCreated,
+      messagesSent,
+      messagesPending,
       errors,
       sampleOffers: displayedOffers(allOffers, options.productFilter ?? null),
     };
@@ -345,6 +417,13 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
         { publications: publicationCount, offers: allOffers.length, rejected },
         errorMessage(error),
       );
+    }
+    if (sql) {
+      try {
+        await retryOwnerDeliveries(sql, options.env);
+      } catch {
+        // Preserve the source failure; pending outbox rows remain available for the next run.
+      }
     }
     throw error;
   } finally {

@@ -19,6 +19,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Initial public-facts PostgreSQL migration, migration runner, CAP import, source checks, RLS, and repository idempotency tests.
 - Generic Pilot Chain adapter with robots enforcement, polite HTTP retries/pacing, publication parsing, zod item validation, guarded pagination, and a dry-run product display filter.
 - Integer-cent promotion calculations, quantity/unit-price parsing, deterministic offer identity, historical offer versions, and an offline `pnpm scan --dry --fixture` path.
+- M2 canonical product/alias migration with additive M1 backfill, private owner/watch/decision tables, current match state, semantic alert events, and RLS throughout.
+- Owner-only Telegram onboarding and commands for CAP/radius, chain exclusions, structured watches, recurrence, targets, channel/location/discovery settings, lifecycle, privacy, and confirmed deletion.
+- Secured Telegram webhook with timing-safe secret verification, zod updates, private-chat/owner authorization, opaque callbacks, retry deduplication, HTML escaping, and restricted webhook registration.
+- Deterministic exact/brand/generic matching, needs-verification candidates, comparable hard-target alternatives, personal Keep/Reject, geographic/channel scope, and generic best-offer aggregation.
+- One logical Europe/Rome daily digest with explicit conditions, source links, coverage warnings, and a persistent at-least-once Telegram outbox.
+- Owner bot and Telegram operational-security documentation, plus a shared server-side DB workspace.
 
 ### Removed
 
@@ -32,3 +38,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Checked the repository for concrete personal examples, credentials, and downloaded flyer media.
 - Validated a real Pilot Chain publication: 243 valid offers, one ignored parent/group record, and 233 computed unit prices.
 - Verified persistent scanner idempotency with 243 insertions followed by 243 seen offers on the second run; 134 tests passed with the test database enabled.
+- M2: 238 tests passed with an isolated PostgreSQL database, including upgrade/backfill, user scoping/RLS, matching/geography, watch lifecycle, webhook retries, digest idempotency, and crash-after-send delivery recovery. Typecheck, lint, production build, and fixture dry-run also passed.

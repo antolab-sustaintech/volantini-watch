@@ -31,6 +31,9 @@ describeDatabase("PostgreSQL repository idempotency", () => {
 
   beforeEach(async () => {
     await sql`delete from offers`;
+    await sql`delete from profiles`;
+    await sql`delete from product_aliases`;
+    await sql`delete from products`;
     await sql`delete from publication_runs`;
     await sql`delete from source_checks`;
     await sql`delete from publications`;
@@ -111,6 +114,31 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     });
     const [row] = await sql<{ count: number }[]>`select count(*)::int as count from offers`;
     expect(row?.count).toBe(2);
+  });
+
+  it("relinks a changed source title as a new offer version without reusing its old alias", async () => {
+    await recordOffer(sql, offer);
+    const [oldAlias] = await sql<{ id: string }[]>`select id from product_aliases where raw_title = ${offer.rawTitle}`;
+    expect(await recordOffer(sql, { ...offer, rawTitle: "Synthetic pasta different formulation 500 g" })).toBe("inserted");
+    expect(await recordOffer(sql, { ...offer, rawTitle: "Synthetic pasta different formulation 500 g" })).toBe("seen");
+    const rows = await sql<{ raw_title: string; product_alias_id: string; is_superseded: boolean }[]>`
+      select raw_title, product_alias_id, is_superseded from offers order by raw_title
+    `;
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.product_alias_id)).toContain(oldAlias!.id);
+    expect(new Set(rows.map((row) => row.product_alias_id)).size).toBe(2);
+    expect(rows.find((row) => row.raw_title === offer.rawTitle)?.is_superseded).toBe(true);
+    expect(rows.find((row) => row.raw_title !== offer.rawTitle)?.is_superseded).toBe(false);
+    const [newAlias] = await sql<{ product_id: string | null }[]>`
+      select product_id from product_aliases where raw_title = 'Synthetic pasta different formulation 500 g'
+    `;
+    expect(newAlias?.product_id).toBeNull();
+    expect(await recordOffer(sql, offer)).toBe("seen");
+    const reverted = await sql<{ raw_title: string; is_superseded: boolean }[]>`
+      select raw_title, is_superseded from offers order by raw_title
+    `;
+    expect(reverted.find((row) => row.raw_title === offer.rawTitle)?.is_superseded).toBe(false);
+    expect(reverted.find((row) => row.raw_title !== offer.rawTitle)?.is_superseded).toBe(true);
   });
 
   it("enables RLS without creating public policies", async () => {

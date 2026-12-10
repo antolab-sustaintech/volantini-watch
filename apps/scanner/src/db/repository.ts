@@ -1,4 +1,5 @@
 import type { Sql } from "postgres";
+import { titleVariantOfferKey } from "@volantini-watch/shared";
 
 export interface StoreRecord {
   sourceId: string;
@@ -166,43 +167,70 @@ export async function recordPublicationRun(
 
 export async function recordOffer(sql: Sql, record: OfferRecord): Promise<"inserted" | "seen"> {
   return sql.begin(async (transaction) => {
-    const existing = await transaction<{ id: string }[]>`
-      select id from offers
+    const [alias] = await transaction<{ id: string }[]>`
+      insert into product_aliases (source_id, product_code, raw_title)
+      select source_id, ${record.productCode}, ${record.rawTitle}
+      from publications where id = ${record.publicationId}
+      on conflict (source_id, product_code, raw_title) do update set raw_title = excluded.raw_title
+      returning id
+    `;
+    if (!alias) throw new Error("Failed to resolve product alias");
+    const [base] = await transaction<{ id: string; raw_title: string }[]>`
+      select id, raw_title from offers
       where publication_id = ${record.publicationId} and offer_key = ${record.offerKey}
       for update
     `;
-    const offerId = existing[0]?.id;
-    if (offerId) {
-      await transaction`update offers set last_seen = now() where id = ${offerId}`;
+    const versionedOfferKey = base && base.raw_title !== record.rawTitle
+      ? titleVariantOfferKey(record.offerKey, record.rawTitle)
+      : record.offerKey;
+    let existingId = base?.id ?? null;
+    if (base && versionedOfferKey !== record.offerKey) {
+      const [version] = await transaction<{ id: string }[]>`
+        select id from offers
+        where publication_id = ${record.publicationId} and offer_key = ${versionedOfferKey}
+        for update
+      `;
+      existingId = version?.id ?? null;
+    }
+    if (existingId) {
+      await transaction`update offers set last_seen = now() where id = ${existingId}`;
     } else {
       await transaction`
         insert into offers (
-          publication_id, source_offer_id, product_code, raw_title,
+          publication_id, product_alias_id, source_offer_id, product_code, raw_title,
           base_price_cents, promo_price_cents, effective_total_price_cents,
           original_total_price_cents, effective_unit_price, unit_price_unit,
           quantity, quantity_unit, pack_count, total_base_quantity,
           mechanic_code, paid_quantity, received_quantity, is_organic, is_wholemeal,
-          conditions, valid_from, valid_to, offer_key
+          conditions, valid_from, valid_to, offer_key, title_base_offer_key
         ) values (
-          ${record.publicationId}, ${record.sourceOfferId}, ${record.productCode}, ${record.rawTitle},
+          ${record.publicationId}, ${alias.id}, ${record.sourceOfferId}, ${record.productCode}, ${record.rawTitle},
           ${record.basePriceCents}, ${record.promoPriceCents}, ${record.effectiveTotalPriceCents},
           ${record.originalTotalPriceCents}, ${record.effectiveUnitPrice}, ${record.unitPriceUnit},
           ${record.quantity}, ${record.quantityUnit}, ${record.packCount}, ${record.totalBaseQuantity},
           ${record.mechanicCode}, ${record.paidQuantity}, ${record.receivedQuantity},
           ${record.isOrganic}, ${record.isWholemeal}, ${transaction.json(record.conditions)},
-          ${record.validFrom}, ${record.validTo}, ${record.offerKey}
+          ${record.validFrom}, ${record.validTo}, ${versionedOfferKey},
+          ${versionedOfferKey === record.offerKey ? null : record.offerKey}
         )
       `;
     }
     const [inserted] = await transaction<{ id: string }[]>`
       select id from offers
-      where publication_id = ${record.publicationId} and offer_key = ${record.offerKey}
+      where publication_id = ${record.publicationId} and offer_key = ${versionedOfferKey}
     `;
     if (!inserted) throw new Error("Failed to record offer");
+    if (base) {
+      await transaction`
+        update offers set is_superseded = (id <> ${inserted.id})
+        where publication_id = ${record.publicationId}
+          and (offer_key = ${record.offerKey} or title_base_offer_key = ${record.offerKey})
+      `;
+    }
     await transaction`
       insert into offer_stores (offer_id, store_id) values (${inserted.id}, ${record.storeId})
       on conflict do nothing
     `;
-    return offerId ? "seen" : "inserted";
+    return existingId ? "seen" : "inserted";
   });
 }

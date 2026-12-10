@@ -19,6 +19,13 @@ function normalizeText(value: string): string {
  * Produces a versioned, unambiguous canonical serialization without hashing.
  * JSON array encoding preserves nulls and safely escapes delimiters in ids.
  */
+export function titleVariantOfferKey(baseOfferKey: string, rawTitle: string): string {
+  return `volantini-watch:offer-title:v1:${JSON.stringify([
+    normalizeText(baseOfferKey),
+    normalizeText(rawTitle),
+  ])}`;
+}
+
 export function canonicalOfferIdentity(input: OfferIdentityInput): string {
   const fields = [
     normalizeText(input.sourceId),

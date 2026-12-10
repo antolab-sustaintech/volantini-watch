@@ -28,17 +28,19 @@ Each milestone must produce a usable, verifiable increment. Do not build both ca
 
 **Outcome:** the real publication yielded 243 valid offers and one ignored parent/group record. Unit prices were computed for 233 offers; unknown mechanics remained uncomputed. The first persistent run inserted 243 offers and the second reported 243 seen without duplicates. No source media was persisted.
 
-## M2 — Owner-only matching and Telegram digest
+## M2 — Owner-only matching and Telegram digest — implementation complete, live validation pending
 
-- Owner onboarding, CAP/default radius, account chain exclusions.
-- Basic exact/brand/generic watch management and recurrence.
-- Channel/location/chain filters, target-price behavior, and structured mandatory matching.
-- Direct, needs-verification, and alternative outcomes kept separate.
-- Basic Keep/Reject and identity-verification callback actions.
-- Generic aggregation and one grouped Europe/Rome daily digest with source links.
-- Explicit digest/delivery state and safe ordinary retries.
+- [x] Owner onboarding, CAP/default radius, account chain exclusions.
+- [x] Structured exact/brand/generic watch management, recurrence, pause/resume/delete, privacy, and confirmed profile deletion.
+- [x] Channel/location/chain filters, target-price behavior, and structured mandatory matching.
+- [x] Direct, needs-verification, and alternative outcomes kept separate.
+- [x] Keep/Reject, identity-verification, and one-time purchase callback actions.
+- [x] Generic aggregation and one grouped Europe/Rome daily digest with source links and coverage warnings.
+- [x] Explicit digest/delivery state, webhook retry deduplication, and safe ordinary retries.
+- [ ] Configure the owner development bot/public HTTPS webhook and validate actual Telegram delivery.
+- [ ] Complete one useful real week of owner digests.
 
-**Done when:** the owner receives one useful real week of digests; false exact matches are treated as serious defects; normal reruns do not repeat alerts; private queries are scoped by user id.
+**Done when:** the owner receives one useful real week of digests; false exact matches are treated as serious defects; normal reruns do not repeat alerts; private queries are scoped by user id. The implementation and automated validation are complete, but the milestone remains open until the two live-validation items finish.
 
 ## M3 — Secondary Chain as the second adapter
 

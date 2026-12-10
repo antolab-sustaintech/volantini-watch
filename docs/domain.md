@@ -75,6 +75,8 @@ Keep/Reject on an alternative instead means “this is a different product I am 
 
 During owner-only operation, confirmed identities can improve the shared catalogue. Multi-user governance is deferred until invites are introduced.
 
+The M2 bot bootstraps this catalogue conservatively: creating an exact watch supplies structured canonical-product fields, while source aliases remain unresolved until confirmed through an identity callback. Brand and generic watches do not turn unclassified raw titles into direct matches. Confirmed public aliases/products survive private-profile deletion because they contain no user id.
+
 ## 4. Offer scope and channel
 
 ### Physical stores
@@ -126,7 +128,7 @@ Match outcomes are distinct:
 
 Fuzzy text search may generate candidates; it cannot establish exact identity by itself. Structured non-negotiable attributes are enforced in code.
 
-Known alternatives must have the same intended use and a comparable unit price. They use a hard price threshold and appear separately, normally only when no direct match satisfies the target. If an exact offer is available but too expensive, cheaper alternatives can accompany it.
+Known alternatives must have the same intended use and a comparable unit price. M2 requires an explicit matching `intended_use` facet on both products; missing or unknown intended use suppresses the alternative. They also require a configured target used as a hard price threshold. Curated undecided alternatives appear separately, normally only when no direct match satisfies the target; open discovery promotes them to direct without requiring Keep. If an exact offer is available but too expensive, cheaper alternatives can accompany it.
 
 Generic open watches already include different brands directly, so they do not need another generic alternatives section.
 
@@ -150,7 +152,7 @@ Alert rules:
 
 One-time watches close on `Acquistato`. Recurring watches remain active; an optional purchase snooze can be added later.
 
-Digests are grouped once per user per Europe/Rome day. Ordinary scanner reruns must be idempotent. Around a process crash, prefer a rare duplicate Telegram message over silently losing an alert.
+Digests are grouped once per user per Europe/Rome day. Ordinary scanner reruns must be idempotent. Once a daily digest is sent, genuinely later alerts remain queued for the next Rome day rather than creating supplementary same-day digests. Pending deliveries from earlier days are retried. Around a process crash, prefer a rare duplicate Telegram message over silently losing an alert.
 
 ## 8. Historical data
 

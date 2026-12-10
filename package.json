@@ -12,11 +12,12 @@
     "build": "pnpm --recursive build",
     "dev": "pnpm --filter @volantini-watch/web dev",
     "lint": "eslint .",
-    "typecheck": "pnpm --filter @volantini-watch/shared build && pnpm --recursive typecheck",
-    "test": "pnpm --filter @volantini-watch/shared build && pnpm --recursive test",
-    "scan": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/scanner scan",
+    "typecheck": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/db build && pnpm --recursive typecheck",
+    "test": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/db build && pnpm --recursive test",
+    "scan": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/db build && pnpm --filter @volantini-watch/scanner scan",
     "db:migrate": "pnpm --filter @volantini-watch/scanner db:migrate",
-    "db:import-cap": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts db:import-cap"
+    "db:import-cap": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts db:import-cap",
+    "telegram:set-webhook": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts telegram:set-webhook"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -12,6 +12,7 @@
     "typecheck": "tsc --project tsconfig.test.json"
   },
   "dependencies": {
+    "@volantini-watch/db": "workspace:*",
     "@volantini-watch/shared": "workspace:*",
     "node-html-parser": "9.0.17",
     "postgres": "4.3.0",

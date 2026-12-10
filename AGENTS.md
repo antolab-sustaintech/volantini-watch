@@ -17,7 +17,8 @@ Read `docs/domain.md` and `docs/architecture.md` before writing code. Source col
 - TypeScript everywhere, pnpm workspaces.
 - `apps/web`: Next.js (App Router) on Vercel Hobby. Mini App UI, API routes, Telegram webhook.
 - `apps/scanner`: standalone Node script run by a GitHub Actions scheduled workflow. Fetches sources, extracts offers, matches, and sends digests.
-- `packages/shared`: types, zod schemas, normalization, unit-price/promotion utils, identity helpers, matching logic.
+- `packages/shared`: types, zod schemas, normalization, unit-price/promotion utils, identity helpers, matching logic, Telegram primitives, and Italian strings.
+- `packages/db`: server-only PostgreSQL repositories for private owner data, matching state, and digest delivery; every private helper scopes by explicit user id.
 - Database: PostgreSQL (Supabase free tier or Neon), plain SQL migrations in `db/migrations`, `postgres` (porsager) client.
 - Auth: Telegram Mini App `initData` verification. No passwords, emails, or Supabase Auth.
 - LLM: vision-capable Gemini Flash-class model behind a thin provider interface.
@@ -33,6 +34,11 @@ Read `docs/domain.md` and `docs/architecture.md` before writing code. Source col
 - Italian UI strings in one `i18n/it.ts` file (English optional later).
 - Use synthetic or minimal factual fixtures. Never commit complete flyer images/PDFs.
 
+## Local, machine-specific setup (never committed)
+- Keep paths, CLI profile directories, account identifiers, and per-machine notes out of the repo: `.envrc` and `*.local.md` are gitignored. Record them in a gitignored `*.local.md` at the repo root; tracked docs stay free of personal paths and account details.
+- `.envrc` pins tool profiles per directory (for example the Vercel CLI profile via `VERCEL_AUTH_CONFIG_DIR`). Invoke such tools through the shell wrapper or an explicit profile flag; never run a plain login that could overwrite another profile's credentials.
+- Treat a missing credential as "not set up yet", not as a read-only check: some CLIs open an interactive login flow on identity commands.
+
 ## Environment variables (see `.env.example`)
 `DATABASE_URL`, `TEST_DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`, `LLM_API_KEY`, `LLM_MODEL`, `PUBLIC_APP_URL`, `PILOT_CHAIN_ENABLED`, `PILOT_CHAIN_BASE_URL`, `PILOT_CHAIN_STORE_ABBREVS`, `PILOT_CHAIN_PROMOTION_IDS`, `PILOT_CHAIN_REQUEST_INTERVAL_MS`, `PILOT_CHAIN_PAGE_SIZE`.
 
@@ -43,6 +49,7 @@ Read `docs/domain.md` and `docs/architecture.md` before writing code. Source col
 - `pnpm scan` run scanner locally (dry-run flag: `--dry`)
 - `pnpm db:migrate` apply SQL migrations
 - `pnpm db:import-cap <csv>` import CAP centroids from a `cap,lat,lon` CSV
+- `pnpm telegram:set-webhook` configure the public HTTPS webhook using local env secrets
 
 ## Definition of done for any task
 Types pass, tests pass, no new dependency without justification, no personal data added without a documented need, no flyer media committed or persisted, source policy followed, and docs updated when behavior changes.

@@ -2,7 +2,7 @@
 
 Owner-first Telegram deal tracker for Italian retail flyers and promotion pages. It supports exact-product and generic watches, local/store-specific and online offers, explicit promotion conditions, and long-term advertised-price history.
 
-**M1 is complete:** the structured Pilot Chain scanner has been validated against a real publication, including two idempotent persistent runs against an isolated PostgreSQL database.
+**M1 is complete** and the **M2 owner-only implementation is ready for live validation**: structured watches, deterministic matching, a secured Telegram bot, and persistent daily digest delivery are implemented. The milestone remains open until the owner configures Telegram and completes one useful real week of digests.
 
 ## Documentation
 
@@ -11,6 +11,8 @@ Owner-first Telegram deal tracker for Italian retail flyers and promotion pages.
 - [Source policy and feasibility](docs/sources.md) — candidate-chain status, terms, robots, and collection rules
 - [Roadmap](docs/roadmap.md) — narrowly scoped, shippable milestones
 - [Telegram authentication](docs/auth-telegram.md)
+- [Owner bot commands and setup](docs/bot.md)
+- [Telegram operational security](docs/telegram-security.md)
 - [Vision and extraction](docs/vision-prompt.md)
 - [Changelog](CHANGELOG.md)
 
@@ -41,6 +43,8 @@ pnpm scan --dry --fixture --product fusilli
 `--product` is a diagnostic dry-run display filter over source titles/codes. It is not the watchlist matcher and does not create alerts.
 
 The live source is disabled by default. After reviewing the endpoint policy, copy `.env.example` to `.env` and configure `PILOT_CHAIN_ENABLED`, `PILOT_CHAIN_BASE_URL`, and `PILOT_CHAIN_STORE_ABBREVS`. Optionally limit a review to specific `PILOT_CHAIN_PROMOTION_IDS`. Do not commit `.env`.
+
+For owner-only Telegram validation, also configure the Telegram variables and a public HTTPS `PUBLIC_APP_URL`, then follow [the bot setup](docs/bot.md). `pnpm telegram:set-webhook` registers only message/callback updates with the configured secret. Tests and fixture scans use mocks and need no Telegram credentials.
 
 Database commands:
 

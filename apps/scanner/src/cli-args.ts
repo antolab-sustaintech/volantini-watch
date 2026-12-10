@@ -1,7 +1,8 @@
 export type CliCommand =
   | { kind: "scan"; dryRun: boolean; fixture: boolean; productFilter: string | null }
   | { kind: "migrate" }
-  | { kind: "import-cap"; path: string };
+  | { kind: "import-cap"; path: string }
+  | { kind: "set-webhook" };
 
 export function parseCliArgs(args: string[]): CliCommand {
   const [command, ...rest] = args;
@@ -32,5 +33,6 @@ export function parseCliArgs(args: string[]): CliCommand {
   if (command === "db:import-cap" && rest.length === 1 && rest[0]) {
     return { kind: "import-cap", path: rest[0] };
   }
-  throw new Error("Usage: scan [--dry] [--fixture] | db:migrate | db:import-cap <cap,lat,lon CSV>");
+  if (command === "telegram:set-webhook" && rest.length === 0) return { kind: "set-webhook" };
+  throw new Error("Usage: scan [--dry] [--fixture] | db:migrate | db:import-cap <cap,lat,lon CSV> | telegram:set-webhook");
 }

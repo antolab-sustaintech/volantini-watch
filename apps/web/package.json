@@ -5,13 +5,17 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "build": "next build",
+    "build": "pnpm --filter @volantini-watch/shared --filter @volantini-watch/db build && next build",
     "dev": "next dev",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@volantini-watch/db": "workspace:*",
+    "@volantini-watch/shared": "workspace:*",
     "next": "16.5.1",
+    "postgres": "4.3.0",
+    "zod": "4.6.7",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

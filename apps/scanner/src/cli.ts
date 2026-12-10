@@ -4,6 +4,7 @@ import { loadLocalEnv } from "./config.js";
 import { databaseUrlFromEnvironment, migrateFromEnvironment } from "./db/migrate.js";
 import { importCapCsvFile } from "./db/cap-import.js";
 import { runScan } from "./run-scan.js";
+import { configureTelegramWebhook } from "./telegram-webhook.js";
 
 async function main(): Promise<void> {
   loadLocalEnv();
@@ -31,6 +32,12 @@ async function main(): Promise<void> {
       } finally {
         await sql.end();
       }
+      return;
+    }
+    case "set-webhook": {
+      await configureTelegramWebhook(process.env);
+      console.log(JSON.stringify({ webhookConfigured: true }));
+      return;
     }
   }
 }

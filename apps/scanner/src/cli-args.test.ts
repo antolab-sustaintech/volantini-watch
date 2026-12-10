@@ -24,6 +24,7 @@ describe("parseCliArgs", () => {
       kind: "import-cap",
       path: "caps.csv",
     });
+    expect(parseCliArgs(["telegram:set-webhook"])).toEqual({ kind: "set-webhook" });
     expect(() => parseCliArgs(["scan", "--live-unknown"])).toThrow(/Unknown scan/);
     expect(() => parseCliArgs([])).toThrow(/Usage/);
   });

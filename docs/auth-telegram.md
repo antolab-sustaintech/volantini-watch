@@ -27,17 +27,19 @@ A default maximum age of one hour is reasonable, but `initData` originates when 
 
 ## Webhook
 
-- Accept only expected, schema-validated Telegram update shapes.
-- Verify `X-Telegram-Bot-Api-Secret-Token`.
+- Accept only expected, schema-validated Telegram update shapes and configure `allowed_updates` as `message` and `callback_query`.
+- Verify `X-Telegram-Bot-Api-Secret-Token` with a timing-safe comparison.
 - Restrict onboarding and private conversations to the intended private-chat flow.
+- Store `update_id` plus the outbound response required for retry replay; never log or persist raw incoming updates.
 - Make command/callback processing safe for Telegram retries.
-- Callback data identifies the exact watch item/action; never trust a client-supplied internal user id.
+- Callback data identifies the exact watch item/action; never trust a client-supplied internal user id. Reject stale, unknown, or inapplicable actions without changing state.
+- Follow the operational checklist in `docs/telegram-security.md`.
 
 ## Owner onboarding
 
-`OWNER_TELEGRAM_ID` identifies the initial owner. The first valid `/start` from that Telegram user creates the owner profile. Unknown users receive only a generic response.
+`OWNER_TELEGRAM_ID` identifies the initial owner. The first valid `/start` from that Telegram user creates the owner profile. Unknown users and non-private chats are ignored silently, without replies or state changes.
 
-The bot can support the first owner-only vertical slice before the Mini App exists.
+The M2 bot supports onboarding, structured watches, decisions, deletion, and digest callbacks before the Mini App exists. See `docs/bot.md` for commands and live configuration.
 
 ## Invites (M6 only)
 
@@ -57,6 +59,6 @@ RLS is enabled on every table with no public policies, but privileged server acc
 
 ## Deletion
 
-`/delete` requires confirmation and deletes the profile plus private watches, preferences, identity decisions, invites, and delivery state through explicit cascades/helpers.
+`/delete` creates a single-use, cancellable confirmation token that expires after 15 minutes. Only that current token deletes the profile plus private watches, preferences, identity decisions, invites, and delivery state through explicit cascades/helpers; old buttons cannot delete a recreated profile. Processed update ids remain for retry deduplication, but their user link and outbound response content are purged.
 
 Public commercial facts and historical offers remain because they contain no personal data. Backup retention/deletion semantics must be documented before friends are invited; do not promise immediate erasure from backups that are designed to retain historical snapshots.
