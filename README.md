@@ -2,6 +2,8 @@
 
 Owner-first Telegram deal tracker for Italian retail flyers and promotion pages. It supports exact-product and generic watches, local/store-specific and online offers, explicit promotion conditions, and long-term advertised-price history.
 
+**M1 is complete:** the structured Pilot Chain scanner has been validated against a real publication, including two idempotent persistent runs against an isolated PostgreSQL database.
+
 ## Documentation
 
 - [Domain rules](docs/domain.md) — watches, matching, preferences, offers, alerts, and history
@@ -21,6 +23,33 @@ Owner-first Telegram deal tracker for Italian retail flyers and promotion pages.
 - Exact matches require product evidence, not merely fuzzy text similarity.
 - Unit prices and promotion calculations are performed in code.
 - Personal watches and decisions remain private; historical public offers contain no user identifiers.
+
+## Development
+
+Requirements: Node.js 22+ and pnpm 9+.
+
+```sh
+pnpm i
+pnpm test
+pnpm typecheck
+pnpm lint
+pnpm build
+pnpm scan --dry --fixture
+pnpm scan --dry --fixture --product fusilli
+```
+
+`--product` is a diagnostic dry-run display filter over source titles/codes. It is not the watchlist matcher and does not create alerts.
+
+The live source is disabled by default. After reviewing the endpoint policy, copy `.env.example` to `.env` and configure `PILOT_CHAIN_ENABLED`, `PILOT_CHAIN_BASE_URL`, and `PILOT_CHAIN_STORE_ABBREVS`. Optionally limit a review to specific `PILOT_CHAIN_PROMOTION_IDS`. Do not commit `.env`.
+
+Database commands:
+
+```sh
+pnpm db:migrate
+pnpm db:import-cap path/to/cap-lat-lon.csv
+```
+
+The CAP CSV header is exactly `cap,lat,lon`. PostgreSQL integration tests run when `TEST_DATABASE_URL` points to a database whose name contains `test`; otherwise they are skipped.
 
 ## License
 

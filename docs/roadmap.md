@@ -14,17 +14,19 @@ Each milestone must produce a usable, verifiable increment. Do not build both ca
 
 **Outcome:** M0 is complete for an owner-only Pilot Chain technical spike. This is not a claim of legal clearance or production approval. An explicit prohibition discovered later is a stop, not a technical challenge to bypass.
 
-## M1 — Foundation and Pilot Chain extraction
+## M1 — Foundation and Pilot Chain extraction — completed 2026-12-09
 
-- pnpm workspace (`apps/web`, `apps/scanner`, `packages/shared`), lint, typecheck, Vitest, and `.env.example`.
-- Initial PostgreSQL migration based on `docs/domain.md` and the confirmed Pilot Chain source shape.
-- Store/CAP import and source-check records.
-- Pilot Chain adapter with polite fetching, checkpoints, independent enable/kill switch, pagination, and synthetic-fixture tests.
-- Parse structured offer fields directly; keep product canonicalization separate from source parsing.
-- Code-based normalization, multipack/promotion calculations, offer identity, eligible-store scopes, and historical observations.
-- `pnpm scan --dry` and ordinary rerun/idempotency tests.
+- [x] pnpm workspace (`apps/web`, `apps/scanner`, `packages/shared`), lint, typecheck, Vitest, and `.env.example`.
+- [x] Initial PostgreSQL migration based on `docs/domain.md` and the confirmed Pilot Chain source shape.
+- [x] Store/CAP import and source-check records.
+- [x] Pilot Chain adapter with polite fetching, checkpoints, independent enable/kill switch, pagination, and synthetic-fixture tests.
+- [x] Parse structured offer fields directly; keep product canonicalization separate from source parsing.
+- [x] Code-based normalization, multipack/promotion calculations, offer identity, eligible-store scopes, and historical observations.
+- [x] `pnpm scan --dry --fixture` and ordinary rerun/idempotency tests.
+- [x] Run and manually review a real selected-store publication using local source configuration.
+- [x] Run the persistent scanner twice against an isolated test database and confirm `inserted`/`seen` behavior.
 
-**Done when:** a real selected-store publication is manually reviewed for extraction quality; unchanged reruns create no duplicates; failures and partial extraction are visible; unknown mechanics remain uncomputed; no flyer media is persisted.
+**Outcome:** the real publication yielded 243 valid offers and one ignored parent/group record. Unit prices were computed for 233 offers; unknown mechanics remained uncomputed. The first persistent run inserted 243 offers and the second reported 243 seen without duplicates. No source media was persisted.
 
 ## M2 — Owner-only matching and Telegram digest
 

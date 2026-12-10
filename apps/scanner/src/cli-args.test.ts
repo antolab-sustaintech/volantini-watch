@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { parseCliArgs } from "./cli-args.js";
+
+describe("parseCliArgs", () => {
+  it("parses scan modes", () => {
+    expect(parseCliArgs(["scan"])).toEqual({
+      kind: "scan",
+      dryRun: false,
+      fixture: false,
+      productFilter: null,
+    });
+    expect(parseCliArgs(["scan", "--dry", "--fixture", "--product", "fusilli"])).toEqual({
+      kind: "scan",
+      dryRun: true,
+      fixture: true,
+      productFilter: "fusilli",
+    });
+    expect(() => parseCliArgs(["scan", "--product"])).toThrow(/requires/);
+  });
+
+  it("parses database commands and rejects unknown arguments", () => {
+    expect(parseCliArgs(["db:migrate"])).toEqual({ kind: "migrate" });
+    expect(parseCliArgs(["db:import-cap", "caps.csv"])).toEqual({
+      kind: "import-cap",
+      path: "caps.csv",
+    });
+    expect(() => parseCliArgs(["scan", "--live-unknown"])).toThrow(/Unknown scan/);
+    expect(() => parseCliArgs([])).toThrow(/Usage/);
+  });
+});

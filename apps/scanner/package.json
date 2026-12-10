@@ -1,0 +1,20 @@
+{
+  "name": "@volantini-watch/scanner",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "scan": "tsx src/cli.ts scan",
+    "db:migrate": "tsx src/cli.ts db:migrate",
+    "test": "vitest run",
+    "typecheck": "tsc --project tsconfig.test.json"
+  },
+  "dependencies": {
+    "@volantini-watch/shared": "workspace:*",
+    "node-html-parser": "9.0.17",
+    "postgres": "4.3.0",
+    "zod": "4.6.7"
+  }
+}

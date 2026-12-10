@@ -1,0 +1,30 @@
+{
+  "name": "volantini-watch",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@9.12.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm --recursive build",
+    "dev": "pnpm --filter @volantini-watch/web dev",
+    "lint": "eslint .",
+    "typecheck": "pnpm --filter @volantini-watch/shared build && pnpm --recursive typecheck",
+    "test": "pnpm --filter @volantini-watch/shared build && pnpm --recursive test",
+    "scan": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/scanner scan",
+    "db:migrate": "pnpm --filter @volantini-watch/scanner db:migrate",
+    "db:import-cap": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts db:import-cap"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2"
+  }
+}

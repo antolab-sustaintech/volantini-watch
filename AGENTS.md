@@ -33,15 +33,16 @@ Read `docs/domain.md` and `docs/architecture.md` before writing code. Source col
 - Italian UI strings in one `i18n/it.ts` file (English optional later).
 - Use synthetic or minimal factual fixtures. Never commit complete flyer images/PDFs.
 
-## Environment variables (once implementation starts)
-`DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`, `LLM_API_KEY`, `LLM_MODEL`, `PUBLIC_APP_URL`.
+## Environment variables (see `.env.example`)
+`DATABASE_URL`, `TEST_DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`, `LLM_API_KEY`, `LLM_MODEL`, `PUBLIC_APP_URL`, `PILOT_CHAIN_ENABLED`, `PILOT_CHAIN_BASE_URL`, `PILOT_CHAIN_STORE_ABBREVS`, `PILOT_CHAIN_PROMOTION_IDS`, `PILOT_CHAIN_REQUEST_INTERVAL_MS`, `PILOT_CHAIN_PAGE_SIZE`.
 
-## Commands (fill in as the repo is created)
+## Commands
 - `pnpm i` install
 - `pnpm dev` run web app
 - `pnpm test` run tests
 - `pnpm scan` run scanner locally (dry-run flag: `--dry`)
 - `pnpm db:migrate` apply SQL migrations
+- `pnpm db:import-cap <csv>` import CAP centroids from a `cap,lat,lon` CSV
 
 ## Definition of done for any task
 Types pass, tests pass, no new dependency without justification, no personal data added without a documented need, no flyer media committed or persisted, source policy followed, and docs updated when behavior changes.

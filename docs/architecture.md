@@ -2,7 +2,7 @@
 
 ## Status and boundaries
 
-The original draft SQL migration was discarded. The initial migration will be written only after M0 validates real source formats and the domain concepts in `docs/domain.md`.
+M0 validated the domain concepts in `docs/domain.md`. The M1 foundation migration is now `db/migrations/0001_foundation.sql`; it contains public source facts only and no user/profile tables. The structured Pilot Chain adapter, live selected-store validation, offline dry-run, and two-run persistence/idempotency checks are complete.
 
 First-party collection rules and current source status are in `docs/sources.md`.
 

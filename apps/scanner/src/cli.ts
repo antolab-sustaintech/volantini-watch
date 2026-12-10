@@ -1,0 +1,41 @@
+import postgres from "postgres";
+import { parseCliArgs } from "./cli-args.js";
+import { loadLocalEnv } from "./config.js";
+import { databaseUrlFromEnvironment, migrateFromEnvironment } from "./db/migrate.js";
+import { importCapCsvFile } from "./db/cap-import.js";
+import { runScan } from "./run-scan.js";
+
+async function main(): Promise<void> {
+  loadLocalEnv();
+  const command = parseCliArgs(process.argv.slice(2));
+  switch (command.kind) {
+    case "scan": {
+      const summary = await runScan({
+        dryRun: command.dryRun,
+        fixture: command.fixture,
+        productFilter: command.productFilter,
+      });
+      console.log(JSON.stringify(summary, null, 2));
+      return;
+    }
+    case "migrate": {
+      const applied = await migrateFromEnvironment();
+      console.log(JSON.stringify({ applied }, null, 2));
+      return;
+    }
+    case "import-cap": {
+      const sql = postgres(databaseUrlFromEnvironment(), { max: 1, prepare: false });
+      try {
+        const imported = await importCapCsvFile(sql, command.path);
+        console.log(JSON.stringify({ imported }, null, 2));
+      } finally {
+        await sql.end();
+      }
+    }
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

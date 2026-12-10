@@ -113,11 +113,19 @@ For one sample promotion on 2026-12-09:
 
 This confirms that store scope cannot be discarded. Identical facts across stores may later be grouped into an eligible-store set, but grouping must be based on compared content rather than assumed from the promotion id.
 
+### M1 implementation validation
+
+The live selected-store review completed on 2026-12-09:
+
+- 243 valid offers were normalized; one `Parent_` grouping record was explicitly ignored rather than misreported as malformed.
+- Unit prices were computed for 233 offers using explicit quantities, per-unit sales, simple promotions, and supported multibuy rules.
+- Conservative pagination used 50 items per page with sequential requests and a hard page limit.
+- Two persistent runs against an isolated PostgreSQL database produced `inserted: 243` followed by `seen: 243`, with no duplicate offers.
+- No source HTML, JSON response, flyer image, PDF, or temporary database was retained in the repository.
+
 ### Deferred Pilot Chain work
 
-- Determine safe page size and pagination resume behavior without downloading unnecessary pages.
-- Map only observed promotion mechanic codes to calculations; unknown mechanics remain uncomputed.
-- Derive package quantity from structured fields where present, otherwise from validated title parsing/candidate review.
+- Map additional promotion mechanic codes only after reviewing real examples; unknown mechanics remain uncomputed.
 - Keep loyalty, stock, quantity, and other conditions explicit.
 - Do not access the separate ecommerce host in the in-store pilot. Online delivery eligibility requires a separate later review.
 - Recheck robots/terms before moving beyond the owner-only spike.
