@@ -15,6 +15,7 @@ coverage/
 .env.*
 !.env.example
 .envrc
+env.dms
 
 # Machine-specific local notes (paths, accounts) that must stay untracked
 *.local.md
@@ -33,3 +34,4 @@ downloads/
 fixtures/**/downloads/
 .vercel
 .env*
+.neon
