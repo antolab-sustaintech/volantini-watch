@@ -295,6 +295,9 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
   const sql = options.dryRun
     ? null
     : postgres(databaseUrlFromEnvironment(options.env), { max: 1, prepare: false });
+  // A live dry run still reads the reviewed host and watch locations from the
+  // database; only writes are skipped.
+  const readSql = sql ?? postgres(databaseUrlFromEnvironment(options.env), { max: 1, prepare: false });
   const errors: string[] = [];
   let checkId: string | null = null;
   let inserted = 0;
@@ -318,7 +321,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       await setSourceEnabled(sql, pilotSourceId, true);
       checkId = await startSourceCheck(sql, pilotSourceId);
     }
-    const sourceConfig = sql ? await readSourceConfig(sql, pilotSourceId) : null;
+    const sourceConfig = await readSourceConfig(readSql, pilotSourceId);
     const settings = pilotChainSettings(options.env, sourceConfig);
     const adapter = new PilotChainAdapter({
       baseUrl: settings.baseUrl,
@@ -333,7 +336,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       ? requestedAbbrevs
       : selectStoresToScan(
           allStores,
-          sql ? await loadScanLocations(sql) : [],
+          await loadScanLocations(readSql),
         ).map((store) => store.abbrev);
     if (scanAbbrevs.length === 0) {
       errors.push(
@@ -484,6 +487,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
     throw error;
   } finally {
     await sql?.end();
+    if (readSql !== sql) await readSql.end();
   }
 }
 
