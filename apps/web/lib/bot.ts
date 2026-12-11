@@ -146,7 +146,7 @@ export async function handleOwnerMessage(
     return profile ? { text: it.start } : null;
   }
   const profile = await profileByTelegramId(sql, sender);
-  if (!profile) return null;
+  if (!profile) return { text: it.profileMissing };
   try {
     if (command === "/help") return { text: `${it.help}\n\n${watchCommandHelp}` };
     if (command === "/cap") {

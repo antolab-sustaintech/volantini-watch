@@ -41,6 +41,13 @@ describeDatabase("Telegram webhook processing", () => {
     expect(updates).toHaveLength(0);
   });
 
+  it("tells the owner to start before using other commands", async () => {
+    const result = await processTelegramUpdate(sql, messageUpdate(7, 1001, "/cap 00118"), "1001");
+    expect(result.message?.text).toBe(italian.profileMissing);
+    const profiles = await sql`select id from profiles`;
+    expect(profiles).toHaveLength(0);
+  });
+
   it("processes ordinary Telegram retries only once", async () => {
     const update = messageUpdate(2, 1001, "/start");
     const first = await processTelegramUpdate(sql, update, "1001");

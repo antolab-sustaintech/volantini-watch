@@ -29,7 +29,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   const databaseUrl = process.env.DATABASE_URL;
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  const ownerTelegramId = process.env.OWNER_TELEGRAM_ID;
+  const ownerTelegramId = process.env.OWNER_TELEGRAM_ID?.trim();
   if (!databaseUrl || !token || !ownerTelegramId) {
     return new Response(null, { status: 503 });
   }

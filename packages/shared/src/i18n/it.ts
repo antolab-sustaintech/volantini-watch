@@ -6,6 +6,7 @@ export const it = {
   capUnknown: "CAP non disponibile. Importa prima i centroidi CAP validi.",
   radiusSaved: "Raggio predefinito aggiornato.",
   invalidCommand: "Comando o parametri non validi. Usa /help per il formato.",
+  profileMissing: "Invia /start per attivare il profilo proprietario.",
   watchCreated: "Ricerca creata.",
   watchUpdated: "Ricerca aggiornata.",
   watchDeleted: "Ricerca eliminata.",
