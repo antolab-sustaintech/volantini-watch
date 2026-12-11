@@ -62,6 +62,9 @@ export const it = {
   digestTitle: (date: string) => `Volantini Watch — ${date}`,
   digestContinued: "Volantini Watch (continua)",
   digestCoverage: (warning: string) => `⚠️ Copertura fonti: ${warning}`,
+  attributionsHeading: "Fonti e attribuzioni",
+  attributionsIntro:
+    "Dati pubblici usati per la geografia delle ricerche e per i fatti commerciali.",
 } as const;
 
 export const watchCommandHelp = [

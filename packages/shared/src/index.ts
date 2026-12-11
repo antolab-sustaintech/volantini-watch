@@ -9,6 +9,8 @@ export type { EffectiveUnitPrice, UnitPriceUnit } from "./unit-price.js";
 export { canonicalProductIdentity, normalizeProductText } from "./product-identity.js";
 export type { ProductFacets, ProductIdentityInput } from "./product-identity.js";
 export { it, watchCommandHelp } from "./i18n/it.js";
+export { attributions } from "./attributions.js";
+export type { Attribution } from "./attributions.js";
 export * from "./matching.js";
 export { renderDigest } from "./digest.js";
 export type { DigestDeliveryDraft, DigestOfferItem } from "./digest.js";
