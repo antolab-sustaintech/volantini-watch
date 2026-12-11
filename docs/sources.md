@@ -30,6 +30,35 @@ If terms clearly prohibit the intended automated collection, the adapter remains
 - Remains non-public and non-commercial, with an independent kill switch.
 - Rechecks terms/robots before production use, adding friends, or expanding endpoint coverage.
 
+## Adding a source
+
+Two different situations; do not confuse them.
+
+### A. Point the existing Pilot Chain adapter at its reviewed host
+
+The adapter knows one endpoint shape (`/services/istituzionale35/all-stores.json`, the store-selected flyer page, and the `digital-grid` JSON). Configure it once:
+
+```sh
+pnpm source:configure https://<reviewed-host>            # records terms_not_found
+pnpm source:configure https://<reviewed-host> --reviewed # records an explicit review
+pnpm scan --dry
+```
+
+The command validates a plain HTTPS origin, fetches `/robots.txt`, refuses paths the adapter needs when they are disallowed, then persists `base_url`, `terms_status`, and `enabled` in `sources`. Nothing is written to the repository, and later runs read the host from the database.
+
+### B. Add a different retailer (new adapter)
+
+A different chain is **not** a configuration change: it has different endpoints, identifiers, and response shapes. Required lookups before writing any code:
+
+1. **Terms and robots** — footer links such as *Condizioni d'uso*, *Note legali*, *Termini e condizioni*, plus `robots.txt` for the exact paths. Record the outcome as `terms_not_found`, `reviewed`, or `prohibited`.
+2. **Public store catalogue** — endpoint, stable external ids, coordinates, and CAP.
+3. **Publications per store** — how a store selects its flyers, stable publication ids, validity dates.
+4. **Structured offer content** — a JSON endpoint if one exists; otherwise PDF/page extraction with page references. Never store flyer media.
+5. **Scope behaviour** — verify that changing the store/region input actually changes the response; do not assume it.
+6. **Kill switch and failure isolation** — one adapter failing must not stop other sources.
+
+Then: one isolated adapter under `apps/scanner/src/sources/<name>/`, zod validation of every response, synthetic fixtures, tests for parsing and failure paths, its own `sources` row, and documentation. See the adapter contract in `docs/architecture.md`.
+
 ## Review status
 
 Initial review: **2026-12-04**. Public-endpoint technical spike: **2026-12-09**.
@@ -37,6 +66,19 @@ Initial review: **2026-12-04**. Public-endpoint technical spike: **2026-12-09**.
 A good-faith search did not locate applicable usage conditions. The public robots rules for the inspected flyer paths are permissive. The status is `terms_not_found`, not confirmation of permission.
 
 No account, authenticated ecommerce flow, CAPTCHA, blocked endpoint, complete flyer download, or third-party scraper implementation was used. No flyer media was saved.
+
+### Where the review outcome is stored
+
+The reviewed host and terms state live in the `sources` table (`base_url`, `terms_status`, `terms_reviewed_at`), never in the repository, because retailer hostnames are generalized in this public document. Record them once with:
+
+```sh
+pnpm source:configure <https origin>            # records terms_not_found
+pnpm source:configure <https origin> --reviewed # records an explicit review
+```
+
+The command fetches `robots.txt` and refuses to persist a host whose required paths are disallowed. It cannot judge whether automated collection is permitted: that stays a human decision encoded by `--reviewed`. A source marked `prohibited` keeps the adapter disabled.
+
+Store selection is derived from the owner's CAP and radius against the public store catalogue, so no store list has to be maintained by hand. `PILOT_CHAIN_STORE_ABBREVS` remains an explicit override.
 
 ## Pilot decision
 

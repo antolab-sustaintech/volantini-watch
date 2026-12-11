@@ -25,6 +25,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Deterministic exact/brand/generic matching, needs-verification candidates, comparable hard-target alternatives, personal Keep/Reject, geographic/channel scope, and generic best-offer aggregation.
 - One logical Europe/Rome daily digest with explicit conditions, source links, coverage warnings, and a persistent at-least-once Telegram outbox.
 - Owner bot and Telegram operational-security documentation, plus a shared server-side DB workspace.
+- Typed public-source attribution registry (GeoNames, CC BY 4.0) exported from the shared package, with Italian heading strings for a future attributions page.
+- Reviewed source host persisted in `sources.base_url`/`terms_reviewed_at` through `pnpm source:configure <origin> [--reviewed]`, which checks robots.txt before enabling and keeps a prohibited source disabled.
+- Geography-derived store selection for scans: the owner CAP and radius choose stores, with custom and anywhere watches supported and `PILOT_CHAIN_STORE_ABBREVS` retained as an explicit override.
+- Source onboarding documentation covering the reviewed-host bootstrap and the separate work required for a new retailer adapter.
+
+### Fixed
+
+- Workspace packages are built before `next build`, so a bare `apps/web` build resolves `@volantini-watch/shared` and `@volantini-watch/db` (Vercel deployment).
+- The configured owner receives an explicit `/start` hint instead of silence when no profile exists, and `OWNER_TELEGRAM_ID` is trimmed before authorization.
+- Relative paths passed to `pnpm db:import-cap` resolve from the invoking directory instead of the scanner package directory.
 
 ### Removed
 
@@ -39,3 +49,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Validated a real Pilot Chain publication: 243 valid offers, one ignored parent/group record, and 233 computed unit prices.
 - Verified persistent scanner idempotency with 243 insertions followed by 243 seen offers on the second run; 134 tests passed with the test database enabled.
 - M2: 238 tests passed with an isolated PostgreSQL database, including upgrade/backfill, user scoping/RLS, matching/geography, watch lifecycle, webhook retries, digest idempotency, and crash-after-send delivery recovery. Typecheck, lint, production build, and fixture dry-run also passed.
+- Deployment: 255 tests pass with the test database enabled; typecheck, lint, and production build are clean.
+- Neon PostgreSQL (EU) schema applied through `0003_source_config.sql`: 24 tables, row-level security on all of them, 4,736 CAP centroids imported, pooled and direct connection strings verified over TLS.
+- Vercel production deployment verified in `fra1` with the pooled `DATABASE_URL`: homepage 200, unsigned webhook 401, signed webhook 200.

@@ -26,7 +26,7 @@ GitHub Actions ── apps/scanner
 ```
 
 - `apps/web`: Telegram webhook, authenticated Mini App APIs, watch/catalog UI.
-- `apps/scanner`: standalone scheduled Node process with source checkpoints and per-source failure isolation.
+- `apps/scanner`: standalone scheduled Node process with source checkpoints and per-source failure isolation. One central run serves every user: it fetches each selected store's publications once, persists shared commercial facts, and then matches them per user. Users never trigger source requests, and private data (CAP, watches) only influences which public stores are fetched — the union of all active watches' coverage.
 - `packages/shared`: schemas, normalization, product/offer types, promotion calculations, deterministic matching/scope logic, Telegram primitives, digest rendering, and Italian strings.
 - `packages/db`: server-only owner, matching, and delivery repositories. Every private helper requires an internal user id after Telegram identity resolution.
 - PostgreSQL: server-only access. No direct browser access.

@@ -2,6 +2,7 @@ export type CliCommand =
   | { kind: "scan"; dryRun: boolean; fixture: boolean; productFilter: string | null }
   | { kind: "migrate" }
   | { kind: "import-cap"; path: string }
+  | { kind: "source-configure"; url: string; reviewed: boolean }
   | { kind: "set-webhook" };
 
 export function parseCliArgs(args: string[]): CliCommand {
@@ -33,6 +34,23 @@ export function parseCliArgs(args: string[]): CliCommand {
   if (command === "db:import-cap" && rest.length === 1 && rest[0]) {
     return { kind: "import-cap", path: rest[0] };
   }
+  if (command === "source:configure") {
+    let url: string | null = null;
+    let reviewed = false;
+    for (const argument of rest) {
+      if (argument === "--reviewed") {
+        reviewed = true;
+      } else if (!argument.startsWith("--") && url === null) {
+        url = argument;
+      } else {
+        throw new Error(`Unknown source:configure argument: ${argument}`);
+      }
+    }
+    if (!url) throw new Error("source:configure requires the reviewed source URL");
+    return { kind: "source-configure", url, reviewed };
+  }
   if (command === "telegram:set-webhook" && rest.length === 0) return { kind: "set-webhook" };
-  throw new Error("Usage: scan [--dry] [--fixture] | db:migrate | db:import-cap <cap,lat,lon CSV> | telegram:set-webhook");
+  throw new Error(
+    "Usage: scan [--dry] [--fixture] | db:migrate | db:import-cap <cap,lat,lon CSV> | source:configure <https origin> [--reviewed] | telegram:set-webhook",
+  );
 }

@@ -28,4 +28,18 @@ describe("parseCliArgs", () => {
     expect(() => parseCliArgs(["scan", "--live-unknown"])).toThrow(/Unknown scan/);
     expect(() => parseCliArgs([])).toThrow(/Usage/);
   });
+
+  it("parses the reviewed source bootstrap", () => {
+    expect(parseCliArgs(["source:configure", "https://source.invalid"])).toEqual({
+      kind: "source-configure",
+      url: "https://source.invalid",
+      reviewed: false,
+    });
+    expect(parseCliArgs(["source:configure", "https://source.invalid", "--reviewed"])).toEqual({
+      kind: "source-configure",
+      url: "https://source.invalid",
+      reviewed: true,
+    });
+    expect(() => parseCliArgs(["source:configure"])).toThrow(/requires the reviewed source URL/);
+  });
 });

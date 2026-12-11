@@ -28,4 +28,34 @@ describe("pilotChainSettings", () => {
       }),
     ).toThrow(/without credentials/);
   });
+
+  it("reads the reviewed host from the database and allows derived store selection", () => {
+    const settings = pilotChainSettings({}, {
+      baseUrl: "https://source.invalid",
+      enabled: true,
+      termsStatus: "reviewed",
+    });
+    expect(settings.baseUrl).toBe("https://source.invalid");
+    expect(settings.storeAbbrevs).toEqual([]);
+  });
+
+  it("refuses a source whose terms prohibit automated collection", () => {
+    expect(() =>
+      pilotChainSettings({}, {
+        baseUrl: "https://source.invalid",
+        enabled: true,
+        termsStatus: "prohibited",
+      }),
+    ).toThrow(/prohibit/);
+  });
+
+  it("keeps a disabled database source disabled without an explicit env opt-in", () => {
+    expect(() =>
+      pilotChainSettings({}, {
+        baseUrl: "https://source.invalid",
+        enabled: false,
+        termsStatus: "terms_not_found",
+      }),
+    ).toThrow(/disabled/);
+  });
 });

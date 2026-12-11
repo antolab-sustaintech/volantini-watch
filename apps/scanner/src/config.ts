@@ -4,6 +4,15 @@ import { repoRoot } from "./repo-root.js";
 
 export const pilotSourceId = "pilot-chain";
 
+export type SourceTermsStatus = "terms_not_found" | "reviewed" | "prohibited";
+
+/** Reviewed source host and terms state, as persisted in the `sources` table. */
+export interface SourceBootstrap {
+  baseUrl: string | null;
+  enabled: boolean;
+  termsStatus: SourceTermsStatus;
+}
+
 export interface PilotChainSettings {
   baseUrl: string;
   storeAbbrevs: string[];
@@ -27,12 +36,25 @@ function positiveInteger(value: string | undefined, fallback: number, name: stri
   return parsed;
 }
 
-export function pilotChainSettings(env: NodeJS.ProcessEnv = process.env): PilotChainSettings {
-  if (env.PILOT_CHAIN_ENABLED !== "true") {
-    throw new Error("Pilot source is disabled; set PILOT_CHAIN_ENABLED=true after endpoint review");
+export function pilotChainSettings(
+  env: NodeJS.ProcessEnv = process.env,
+  source: SourceBootstrap | null = null,
+): PilotChainSettings {
+  if (source?.termsStatus === "prohibited") {
+    throw new Error("Source terms prohibit automated collection; the adapter stays disabled");
   }
-  const baseUrl = env.PILOT_CHAIN_BASE_URL?.trim().replace(/\/$/, "");
-  if (!baseUrl) throw new Error("PILOT_CHAIN_BASE_URL is required for a live scan");
+  const enabled = env.PILOT_CHAIN_ENABLED === "true" || source?.enabled === true;
+  if (!enabled) {
+    throw new Error(
+      "Pilot source is disabled; configure the reviewed source with `pnpm source:configure <url>` or set PILOT_CHAIN_ENABLED=true after endpoint review",
+    );
+  }
+  const baseUrl = (env.PILOT_CHAIN_BASE_URL?.trim() || source?.baseUrl?.trim() || "").replace(/\/$/, "");
+  if (!baseUrl) {
+    throw new Error(
+      "A reviewed source host is required; run `pnpm source:configure <url>` or set PILOT_CHAIN_BASE_URL",
+    );
+  }
   const parsed = new URL(baseUrl);
   if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error("PILOT_CHAIN_BASE_URL must be a plain HTTPS origin without credentials/query");
@@ -41,9 +63,6 @@ export function pilotChainSettings(env: NodeJS.ProcessEnv = process.env): PilotC
     .split(",")
     .map((value) => value.trim().toUpperCase())
     .filter(Boolean);
-  if (storeAbbrevs.length === 0 || storeAbbrevs.some((value) => !/^[A-Z0-9]+$/.test(value))) {
-    throw new Error("PILOT_CHAIN_STORE_ABBREVS must contain comma-separated public store abbreviations");
-  }
   return {
     baseUrl,
     storeAbbrevs: [...new Set(storeAbbrevs)],

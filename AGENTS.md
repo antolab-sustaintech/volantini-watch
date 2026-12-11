@@ -42,6 +42,8 @@ Read `docs/domain.md` and `docs/architecture.md` before writing code. Source col
 ## Environment variables (see `.env.example`)
 `DATABASE_URL`, `TEST_DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`, `LLM_API_KEY`, `LLM_MODEL`, `PUBLIC_APP_URL`, `PILOT_CHAIN_ENABLED`, `PILOT_CHAIN_BASE_URL`, `PILOT_CHAIN_STORE_ABBREVS`, `PILOT_CHAIN_PROMOTION_IDS`, `PILOT_CHAIN_REQUEST_INTERVAL_MS`, `PILOT_CHAIN_PAGE_SIZE`.
 
+The reviewed source host is persisted in `sources.base_url` with `pnpm source:configure <https origin>`, so adapters never hardcode a retailer hostname. `PILOT_CHAIN_BASE_URL` and `PILOT_CHAIN_ENABLED` remain an explicit override for dry runs. Store selection is derived from the owner's CAP and radius; `PILOT_CHAIN_STORE_ABBREVS` only overrides it.
+
 ## Commands
 - `pnpm i` install
 - `pnpm dev` run web app
@@ -49,6 +51,7 @@ Read `docs/domain.md` and `docs/architecture.md` before writing code. Source col
 - `pnpm scan` run scanner locally (dry-run flag: `--dry`)
 - `pnpm db:migrate` apply SQL migrations
 - `pnpm db:import-cap <csv>` import CAP centroids from a `cap,lat,lon` CSV
+- `pnpm source:configure <https origin> [--reviewed]` persist the reviewed source host after checking robots.txt
 - `pnpm telegram:set-webhook` configure the public HTTPS webhook using local env secrets
 
 ## Definition of done for any task

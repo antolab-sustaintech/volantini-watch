@@ -11,6 +11,7 @@ import { createTelegramClient, romeCalendarDate } from "@volantini-watch/shared"
 import {
   ensureSource,
   finishSourceCheck,
+  readSourceConfig,
   recordOffer,
   recordPublicationRun,
   setSourceEnabled,
@@ -19,6 +20,7 @@ import {
   upsertStore,
   type OfferRecord,
 } from "./db/repository.js";
+import { selectStoresToScan, type ScanLocation } from "./store-selection.js";
 import { databaseUrlFromEnvironment, migrateDatabase } from "./db/migrate.js";
 import { fixtureDirectory } from "./repo-root.js";
 import { mapPilotOffer } from "./offer-mapper.js";
@@ -248,8 +250,48 @@ async function retryOwnerDeliveries(
   return { sent, pending: await countPendingDeliveries(sql, owner.id) };
 }
 
+/**
+ * Geographic scope of every active watch, used to choose the stores a single
+ * central scan should fetch.
+ *
+ * The scanner is one scheduled job for all users: it fetches each store's
+ * publications once per run and persists shared commercial facts. Coverage is
+ * therefore the union of all users' watches, never a fetch per user. Private
+ * data only influences *which public stores* are fetched; it is never sent to
+ * the source.
+ */
+async function loadScanLocations(sql: Sql): Promise<ScanLocation[]> {
+  const rows = await sql<{
+    cap: string | null;
+    radius_km: string;
+    location_mode: string;
+    custom_radius_km: string | null;
+  }[]>`
+    select p.cap, p.radius_km, w.location_mode, w.custom_radius_km
+    from watch_items w
+    join profiles p on p.id = w.user_id
+    where w.status = 'active'
+  `;
+  if (rows.length === 0) return [];
+  const caps = [...new Set(rows.map((row) => row.cap).filter((cap): cap is string => cap !== null))];
+  const centroids = caps.length === 0
+    ? []
+    : await sql<{ cap: string; lat: number; lon: number }[]>`
+        select cap, lat, lon from cap_centroids where cap in ${sql(caps)}
+      `;
+  const byCap = new Map(centroids.map((centroid) => [centroid.cap, centroid]));
+  return rows.map((row) => {
+    const centroid = row.cap === null ? undefined : byCap.get(row.cap);
+    return {
+      coordinates: centroid ? { latitude: centroid.lat, longitude: centroid.lon } : null,
+      radiusKm:
+        row.location_mode === "custom" ? Number(row.custom_radius_km) : Number(row.radius_km),
+      anywhere: row.location_mode === "anywhere",
+    };
+  });
+}
+
 async function runLive(options: ScanOptions): Promise<ScanSummary> {
-  const settings = pilotChainSettings(options.env);
   const sql = options.dryRun
     ? null
     : postgres(databaseUrlFromEnvironment(options.env), { max: 1, prepare: false });
@@ -276,6 +318,8 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       await setSourceEnabled(sql, pilotSourceId, true);
       checkId = await startSourceCheck(sql, pilotSourceId);
     }
+    const sourceConfig = sql ? await readSourceConfig(sql, pilotSourceId) : null;
+    const settings = pilotChainSettings(options.env, sourceConfig);
     const adapter = new PilotChainAdapter({
       baseUrl: settings.baseUrl,
       minIntervalMs: settings.requestIntervalMs,
@@ -284,8 +328,20 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
     await adapter.assertPublicPathAllowed("/services/istituzionale35/all-stores.json");
     const allStores = await adapter.listStores();
     const byAbbrev = new Map(allStores.map((store) => [store.abbrev, store]));
+    const requestedAbbrevs = settings.storeAbbrevs;
+    const scanAbbrevs = requestedAbbrevs.length > 0
+      ? requestedAbbrevs
+      : selectStoresToScan(
+          allStores,
+          sql ? await loadScanLocations(sql) : [],
+        ).map((store) => store.abbrev);
+    if (scanAbbrevs.length === 0) {
+      errors.push(
+        "No stores selected: set the owner CAP with /cap or list PILOT_CHAIN_STORE_ABBREVS explicitly",
+      );
+    }
 
-    for (const abbrev of settings.storeAbbrevs) {
+    for (const abbrev of scanAbbrevs) {
       const store = byAbbrev.get(abbrev);
       if (!store || store.closed) {
         errors.push(`Store is missing or closed: ${abbrev}`);

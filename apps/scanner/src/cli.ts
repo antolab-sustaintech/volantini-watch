@@ -3,6 +3,7 @@ import { parseCliArgs } from "./cli-args.js";
 import { loadLocalEnv } from "./config.js";
 import { databaseUrlFromEnvironment, migrateFromEnvironment } from "./db/migrate.js";
 import { importCapCsvFile } from "./db/cap-import.js";
+import { configurePilotSource } from "./source-config.js";
 import { runScan } from "./run-scan.js";
 import { configureTelegramWebhook } from "./telegram-webhook.js";
 import { resolveUserPath } from "./repo-root.js";
@@ -30,6 +31,16 @@ async function main(): Promise<void> {
       try {
         const imported = await importCapCsvFile(sql, resolveUserPath(command.path));
         console.log(JSON.stringify({ imported }, null, 2));
+      } finally {
+        await sql.end();
+      }
+      return;
+    }
+    case "source-configure": {
+      const sql = postgres(databaseUrlFromEnvironment(), { max: 1, prepare: false });
+      try {
+        const result = await configurePilotSource(sql, command.url, { reviewed: command.reviewed });
+        console.log(JSON.stringify(result, null, 2));
       } finally {
         await sql.end();
       }

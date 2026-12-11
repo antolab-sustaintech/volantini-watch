@@ -1,5 +1,6 @@
 import type { Sql } from "postgres";
 import { titleVariantOfferKey } from "@volantini-watch/shared";
+import type { SourceBootstrap } from "../config.js";
 
 export interface StoreRecord {
   sourceId: string;
@@ -62,6 +63,36 @@ export async function ensureSource(sql: Sql, sourceId: string): Promise<void> {
 
 export async function setSourceEnabled(sql: Sql, sourceId: string, enabled: boolean): Promise<void> {
   await sql`update sources set enabled = ${enabled} where id = ${sourceId}`;
+}
+
+export async function readSourceConfig(
+  sql: Sql,
+  sourceId: string,
+): Promise<SourceBootstrap | null> {
+  const [row] = await sql<{
+    base_url: string | null;
+    enabled: boolean;
+    terms_status: SourceBootstrap["termsStatus"];
+  }[]>`
+    select base_url, enabled, terms_status from sources where id = ${sourceId}
+  `;
+  if (!row) return null;
+  return { baseUrl: row.base_url, enabled: row.enabled, termsStatus: row.terms_status };
+}
+
+export async function configureSource(
+  sql: Sql,
+  input: { sourceId: string; baseUrl: string; termsStatus: SourceBootstrap["termsStatus"]; enabled: boolean },
+): Promise<void> {
+  await sql`
+    insert into sources (id, enabled, terms_status, base_url, terms_reviewed_at)
+    values (${input.sourceId}, ${input.enabled}, ${input.termsStatus}, ${input.baseUrl}, now())
+    on conflict (id) do update set
+      enabled = excluded.enabled,
+      terms_status = excluded.terms_status,
+      base_url = excluded.base_url,
+      terms_reviewed_at = now()
+  `;
 }
 
 export async function upsertStore(sql: Sql, record: StoreRecord): Promise<string> {
