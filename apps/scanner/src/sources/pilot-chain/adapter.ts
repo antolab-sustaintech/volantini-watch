@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import {
   buildDigitalGridUrl,
   buildStorePublicationsUrl,
   PilotChainClient,
+  type ConditionalValidators,
   type PilotChainClientOptions,
 } from "./client.js";
 import {
@@ -37,6 +39,16 @@ export interface PublicationOffersRequest {
   maxPages?: number;
 }
 
+export type ConditionalOfferPage =
+  | { notModified: true; etag: string | null; lastModified: string | null }
+  | {
+      notModified: false;
+      page: ParsedOfferPage;
+      contentHash: string;
+      etag: string | null;
+      lastModified: string | null;
+    };
+
 export class PilotChainAdapter {
   private readonly client: PilotChainClient;
 
@@ -60,14 +72,34 @@ export class PilotChainAdapter {
   }
 
   async getOfferPage(request: OfferPageRequest): Promise<ParsedOfferPage> {
+    const result = await this.getOfferPageContent(request);
+    if (result.notModified) throw new Error("Pilot Chain returned an unexpected 304 response");
+    return result.page;
+  }
+
+  async getOfferPageContent(
+    request: OfferPageRequest,
+    validators: ConditionalValidators = {},
+  ): Promise<ConditionalOfferPage> {
     const url = buildDigitalGridUrl(this.client.baseUrl, request);
-    const page = parseDigitalGridResponse(await this.client.getJson(url));
+    const response = await this.client.getConditionalText(url, validators);
+    if (response.notModified) {
+      return { notModified: true, etag: response.etag, lastModified: response.lastModified };
+    }
+    if (response.text === null) throw new Error("Pilot Chain returned an empty offer page body");
+    const page = parseDigitalGridResponse(JSON.parse(response.text) as unknown);
     if (page.status !== "OK" || page.errorCode !== 200) {
       throw new Error(
         `Pilot Chain offer page returned status=${page.status}, error_code=${page.errorCode}`,
       );
     }
-    return page;
+    return {
+      notModified: false,
+      page,
+      contentHash: createHash("sha256").update(response.text).digest("hex"),
+      etag: response.etag,
+      lastModified: response.lastModified,
+    };
   }
 
   getPublicationOffers(

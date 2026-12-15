@@ -5,6 +5,8 @@ import { databaseUrlFromEnvironment, migrateFromEnvironment } from "./db/migrate
 import { importCapCsvFile } from "./db/cap-import.js";
 import { configurePilotSource } from "./source-config.js";
 import { runScan } from "./run-scan.js";
+import { scanExitCode } from "./scan-health.js";
+import { operationalScanSummary } from "./scan-summary.js";
 import { configureTelegramWebhook } from "./telegram-webhook.js";
 import { resolveUserPath } from "./repo-root.js";
 
@@ -18,7 +20,9 @@ async function main(): Promise<void> {
         fixture: command.fixture,
         productFilter: command.productFilter,
       });
-      console.log(JSON.stringify(summary, null, 2));
+      const output = command.summaryOnly ? operationalScanSummary(summary) : summary;
+      console.log(JSON.stringify(output, null, 2));
+      process.exitCode = scanExitCode(summary.health);
       return;
     }
     case "migrate": {

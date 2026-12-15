@@ -1,0 +1,136 @@
+import { readFile } from "node:fs/promises";
+import { beforeAll, describe, expect, it } from "vitest";
+import { fixtureDirectory } from "./repo-root.js";
+import {
+  combinedContentHash,
+  fetchPublicationContent,
+  type PageFetchRequest,
+  type StoredPublicationContent,
+} from "./publication-content.js";
+import {
+  parseDigitalGridResponse,
+  type DigitalGridItem,
+  type ParsedOfferPage,
+} from "./sources/pilot-chain/index.js";
+
+let items: DigitalGridItem[];
+
+beforeAll(async () => {
+  const json = JSON.parse(await readFile(`${fixtureDirectory}/offer-page.json`, "utf8")) as unknown;
+  items = parseDigitalGridResponse(json).items;
+});
+
+function page(itemFound: number, pageItems: DigitalGridItem[]): ParsedOfferPage {
+  return {
+    status: "OK",
+    errorCode: 200,
+    itemFound,
+    rawItemCount: pageItems.length,
+    ignoredItemCount: 0,
+    items: pageItems,
+    invalidItems: [],
+  };
+}
+
+function stored(pageCount: number, hashes: string[]): StoredPublicationContent {
+  return {
+    publicationId: "publication",
+    parserVersion: "parser-v1",
+    contentHash: combinedContentHash("parser-v1", hashes),
+    itemFound: items.length,
+    acceptedCount: items.length,
+    rejectedCount: 0,
+    ignoredCount: 0,
+    pageCount,
+    pages: hashes.map((contentHash, index) => ({
+      contentHash,
+      etag: `etag-${index}`,
+      lastModified: null,
+    })),
+    verifiedAt: new Date(0),
+  };
+}
+
+describe("publication content cache", () => {
+  it("treats an all-304 response as unchanged without re-parsing offers", async () => {
+    const requests: PageFetchRequest[] = [];
+    const result = await fetchPublicationContent(async (request) => {
+      requests.push(request);
+      return { notModified: true, etag: request.etag, lastModified: null };
+    }, stored(1, ["hash-a"]), "parser-v1");
+
+    expect(result.unchanged).toBe(true);
+    expect(requests).toEqual([{ page: 0, etag: "etag-0", lastModified: null }]);
+  });
+
+  it("skips processing when a server ignores validators but returns the same content", async () => {
+    const requests: PageFetchRequest[] = [];
+    const result = await fetchPublicationContent(async (request) => {
+      requests.push(request);
+      return {
+        notModified: false,
+        page: page(items.length, items),
+        contentHash: "hash-a",
+        etag: "etag-0",
+        lastModified: null,
+      };
+    }, stored(1, ["hash-a"]), "parser-v1");
+
+    expect(result.unchanged).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("reprocesses changed content and returns a complete snapshot", async () => {
+    const result = await fetchPublicationContent(async (request) => {
+      if (request.page > 0) throw new Error("unexpected page");
+      return {
+        notModified: false,
+        page: page(items.length, items),
+        contentHash: "hash-b",
+        etag: "etag-b",
+        lastModified: null,
+      };
+    }, stored(1, ["hash-a"]), "parser-v1");
+
+    expect(result.unchanged).toBe(false);
+    if (!result.unchanged) {
+      expect(result.snapshot.items).toHaveLength(items.length);
+      expect(result.snapshot.pages[0]?.etag).toBe("etag-b");
+    }
+  });
+
+  it("falls back to full pagination after a mixed 304 and changed page", async () => {
+    const requests: PageFetchRequest[] = [];
+    const result = await fetchPublicationContent(async (request) => {
+      requests.push(request);
+      if (request.page === 0 && request.etag !== null) {
+        return { notModified: true, etag: request.etag, lastModified: null };
+      }
+      if (request.page === 1 && request.etag !== null) {
+        return {
+          notModified: false,
+          page: page(items.length, items.slice(2)),
+          contentHash: "hash-b1",
+          etag: "etag-1",
+          lastModified: null,
+        };
+      }
+      return {
+        notModified: false,
+        page: page(items.length, request.page === 0 ? items.slice(0, 2) : items.slice(2)),
+        contentHash: `full-${request.page}`,
+        etag: `new-${request.page}`,
+        lastModified: null,
+      };
+    }, stored(2, ["hash-a0", "hash-a1"]), "parser-v1");
+
+    expect(result.unchanged).toBe(false);
+    expect(requests.map((request) => `${request.page}:${request.etag ?? "none"}`)).toEqual([
+      "0:etag-0",
+      "1:etag-1",
+      "0:none",
+      "1:none",
+    ]);
+    if (!result.unchanged) expect(result.snapshot.pageCount).toBe(2);
+  });
+});

@@ -8,12 +8,21 @@ describe("parseCliArgs", () => {
       dryRun: false,
       fixture: false,
       productFilter: null,
+      summaryOnly: false,
     });
     expect(parseCliArgs(["scan", "--dry", "--fixture", "--product", "fusilli"])).toEqual({
       kind: "scan",
       dryRun: true,
       fixture: true,
       productFilter: "fusilli",
+      summaryOnly: false,
+    });
+    expect(parseCliArgs(["scan", "--summary-only"])).toEqual({
+      kind: "scan",
+      dryRun: false,
+      fixture: false,
+      productFilter: null,
+      summaryOnly: true,
     });
     expect(() => parseCliArgs(["scan", "--product"])).toThrow(/requires/);
   });

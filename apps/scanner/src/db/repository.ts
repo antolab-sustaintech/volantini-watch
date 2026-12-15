@@ -1,6 +1,10 @@
 import type { Sql } from "postgres";
 import { titleVariantOfferKey } from "@volantini-watch/shared";
 import type { SourceBootstrap } from "../config.js";
+import type {
+  StoredContentPage,
+  StoredPublicationContent,
+} from "../publication-content.js";
 
 export interface StoreRecord {
   sourceId: string;
@@ -142,6 +146,115 @@ export async function upsertPublication(
   `;
   if (!row) throw new Error("Failed to upsert publication");
   return row.id;
+}
+
+export async function readPublicationContent(
+  sql: Sql,
+  publicationId: string,
+): Promise<StoredPublicationContent | null> {
+  const [row] = await sql<{
+    publication_id: string;
+    parser_version: string;
+    content_hash: string;
+    item_found: number;
+    accepted_count: number;
+    rejected_count: number;
+    ignored_count: number;
+    page_count: number;
+    verified_at: Date;
+  }[]>`
+    select publication_id, parser_version, content_hash, item_found, accepted_count,
+      rejected_count, ignored_count, page_count, verified_at
+    from publication_contents where publication_id = ${publicationId}
+  `;
+  if (!row) return null;
+  const pages = await sql<{
+    content_hash: string;
+    etag: string | null;
+    last_modified: string | null;
+  }[]>`
+    select content_hash, etag, last_modified
+    from publication_content_pages
+    where publication_id = ${publicationId}
+    order by page_index
+  `;
+  return {
+    publicationId: row.publication_id,
+    parserVersion: row.parser_version,
+    contentHash: row.content_hash,
+    itemFound: row.item_found,
+    acceptedCount: row.accepted_count,
+    rejectedCount: row.rejected_count,
+    ignoredCount: row.ignored_count,
+    pageCount: row.page_count,
+    pages: pages.map((page): StoredContentPage => ({
+      contentHash: page.content_hash,
+      etag: page.etag,
+      lastModified: page.last_modified,
+    })),
+    verifiedAt: row.verified_at,
+  };
+}
+
+export async function savePublicationContent(
+  sql: Sql,
+  input: Omit<StoredPublicationContent, "verifiedAt">,
+): Promise<void> {
+  await sql.begin(async (transaction) => {
+    await transaction`
+      insert into publication_contents (
+        publication_id, parser_version, content_hash, item_found, accepted_count,
+        rejected_count, ignored_count, page_count
+      ) values (
+        ${input.publicationId}, ${input.parserVersion}, ${input.contentHash}, ${input.itemFound},
+        ${input.acceptedCount}, ${input.rejectedCount}, ${input.ignoredCount}, ${input.pageCount}
+      )
+      on conflict (publication_id) do update set
+        parser_version = excluded.parser_version,
+        content_hash = excluded.content_hash,
+        item_found = excluded.item_found,
+        accepted_count = excluded.accepted_count,
+        rejected_count = excluded.rejected_count,
+        ignored_count = excluded.ignored_count,
+        page_count = excluded.page_count,
+        verified_at = now(),
+        updated_at = now()
+    `;
+    await transaction`
+      delete from publication_content_pages where publication_id = ${input.publicationId}
+    `;
+    for (const [pageIndex, page] of input.pages.entries()) {
+      await transaction`
+        insert into publication_content_pages (
+          publication_id, page_index, content_hash, etag, last_modified
+        ) values (
+          ${input.publicationId}, ${pageIndex}, ${page.contentHash}, ${page.etag}, ${page.lastModified}
+        )
+      `;
+    }
+  });
+}
+
+export async function markPublicationContentVerified(
+  sql: Sql,
+  publicationId: string,
+): Promise<void> {
+  await sql`
+    update publication_contents set
+      verified_at = now(), updated_at = now()
+    where publication_id = ${publicationId}
+  `;
+}
+
+/** Record a successful unchanged observation without rewriting offer facts. */
+export async function touchPublicationOffers(
+  sql: Sql,
+  publicationId: string,
+): Promise<void> {
+  await sql`
+    update offers set last_seen = now()
+    where publication_id = ${publicationId} and not is_superseded
+  `;
 }
 
 export async function startSourceCheck(sql: Sql, sourceId: string): Promise<string> {

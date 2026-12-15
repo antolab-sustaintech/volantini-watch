@@ -82,7 +82,7 @@ Use minimal request rates, honest User-Agent identification, and conditional req
 1. Load enabled, reviewed sources.
 2. Refresh store/publication metadata and start source-check records.
 3. Fetch new publication content and compute content identity.
-4. Skip unchanged extraction identities; otherwise extract in page/batch jobs as needed.
+4. Revalidate stored page identities with conditional requests or content hashes. Unchanged publications update observation/coverage metadata without remapping offers; changed or new pages are parsed and their content identity, validators, and counts are stored without retaining source responses or flyer media.
 5. Validate every external response and offer item with zod. Quarantine invalid items and record quality/completeness metrics.
 6. Normalize descriptions and quantities; calculate unit prices and promotion arithmetic in code.
 7. Resolve products and aliases. Exact identity requires evidence; unresolved candidates remain unresolved.
@@ -153,4 +153,6 @@ Flyer PDFs/images are fetched for extraction but never persisted or committed. N
 
 GitHub Actions runs the scanner directly; there is no cron HTTP endpoint. Scheduled workflows and free database services have operational limits that need periodic verification.
 
-Logs contain source/status/metrics only: no uploaded photos, secrets, private watch contents, or raw flyer dumps. Backups, if introduced, require explicit encryption, access, retention, and deletion semantics rather than an unexamined database-dump artifact.
+Persistent scans require `OWNER_TELEGRAM_ID`; a missing owner profile, zero successfully scanned stores/publications, or matching/delivery failure makes the process fail visibly. Partial item or store failures remain recorded and exit successfully as partial coverage. A scan never changes `sources.enabled`: disabling a source or marking its terms prohibited prevents collection. Pending digest deliveries are still retried after collection failure, but a failed collection does not create new matches from older offers. Equivalent store-specific offers are grouped for alerts and digest presentation so one commercial offer available at several stores appears once, while new-store availability remains a new alert.
+
+Logs contain source/status/metrics only: no uploaded photos, secrets, private watch contents, offer samples, source titles, diagnostic filters, or raw flyer dumps. Local scans may request the detailed diagnostic JSON explicitly; scheduled scans use `pnpm --silent scan:summary`, which emits only operational metrics and fixed failure reasons. Backups, if introduced, require explicit encryption, access, retention, and deletion semantics rather than an unexamined database-dump artifact.

@@ -54,8 +54,9 @@ Other operations:
 - `/watch delete <watch-uuid>` deletes one watch and its private state.
 - `/watch exclude <watch-uuid> <source-id>` and `/watch include <watch-uuid> <source-id>` manage per-watch chain exclusions.
 - `/offers <watch-uuid>` lists current matched offers, including those hidden by generic digest aggregation.
+- `/candidates` lists the owner's current unresolved exact-watch candidates with the same confirmation buttons as the digest.
 
-Exact watches create or reuse a canonical structured product. Source descriptions still start unresolved: matching text can create a **Da verificare** candidate but never a direct exact match. Confirming the callback associates the alias with the product. Brand and generic watches directly match only products with confirmed structured catalogue identities. Generic watches default to `open`; exact and brand watches default to `curated`.
+Exact watches create or reuse a canonical structured product. Source descriptions still start unresolved: matching text can create a **Da verificare** candidate but never a direct exact match. Confirming the callback associates the alias with the product. Brand and generic watches directly match only products with confirmed structured catalogue identities. Generic watches default to `open`; exact and brand watches default to `curated`. Identity and preference callbacks for paused watches or expired offers are rejected as stale.
 
 Digest callbacks separate identity verification from personal Keep/Reject decisions. `Acquistato` closes an active one-time watch. Recurring watches remain active.
 

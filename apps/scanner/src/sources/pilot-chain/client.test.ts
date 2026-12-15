@@ -70,6 +70,38 @@ describe("PilotChainClient", () => {
     expect(calls).toBe(1);
   });
 
+  it("uses conditional headers and treats 304 as an unchanged observation", async () => {
+    let sentIfNoneMatch: string | null = null;
+    let sentIfModifiedSince: string | null = null;
+    const client = new PilotChainClient({
+      baseUrl: "https://source.invalid",
+      minIntervalMs: 0,
+      fetchImpl: async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        sentIfNoneMatch = headers.get("If-None-Match");
+        sentIfModifiedSince = headers.get("If-Modified-Since");
+        return new Response(null, {
+          status: 304,
+          headers: { ETag: '"stored-etag"', "Last-Modified": "Mon, 14 Dec 2026 05:30:00 GMT" },
+        });
+      },
+    });
+
+    const result = await client.getConditionalText("/page.json", {
+      etag: '"stored-etag"',
+      lastModified: "Sun, 13 Dec 2026 05:30:00 GMT",
+    });
+
+    expect(sentIfNoneMatch).toBe('"stored-etag"');
+    expect(sentIfModifiedSince).toBe("Sun, 13 Dec 2026 05:30:00 GMT");
+    expect(result).toEqual({
+      notModified: true,
+      text: null,
+      etag: '"stored-etag"',
+      lastModified: "Mon, 14 Dec 2026 05:30:00 GMT",
+    });
+  });
+
   it("enforces the minimum interval between sequential requests", async () => {
     let now = 0;
     const sleeps: number[] = [];

@@ -6,8 +6,10 @@ import {
   decideIdentity,
   deleteWatch,
   getWatch,
+  listIdentityCandidates,
   listWatches,
   markWatchPurchased,
+  matchForCallback,
   cancelProfileDeletion,
   confirmProfileDeletion,
   profileByTelegramId,
@@ -188,6 +190,54 @@ describeDatabase("owner repository and M2 migration", () => {
       select decision from watch_identity_decisions where watch_id = ${watch.id} and user_id = ${profile.id}
     `;
     expect(identity?.decision).toBe("confirmed");
+  });
+
+  it("lists only the user's current unresolved exact candidates and rejects stale callbacks", async () => {
+    const profile = await owner("1006");
+    const other = await owner("1007");
+    const watch = await createExactWatch(sql, profile.id, {
+      ...exactInput,
+      productLine: "Candidate review line",
+    });
+    const [match] = await sql<{ id: string }[]>`
+      insert into watch_matches (user_id, watch_id, offer_id, outcome, evidence_code)
+      values (${profile.id}, ${watch.id}, ${historicalOfferId}, 'needs_verification', 'synthetic_candidate')
+      returning id
+    `;
+    const candidates = await listIdentityCandidates(sql, profile.id, "2026-12-14");
+    expect(candidates.total).toBe(1);
+    expect(candidates.items[0]).toMatchObject({
+      matchId: match!.id,
+      watchId: watch.id,
+      productLine: "Candidate review line",
+      rawTitle: "Synthetic historical product 500 g",
+    });
+    expect((await listIdentityCandidates(sql, other.id, "2026-12-14")).total).toBe(0);
+    expect((await matchForCallback(sql, profile.id, match!.id))?.id).toBe(match!.id);
+
+    await setWatchStatus(sql, profile.id, watch.id, "paused");
+    expect(await matchForCallback(sql, profile.id, match!.id)).toBeNull();
+    expect((await listIdentityCandidates(sql, profile.id, "2026-12-14")).total).toBe(0);
+    await setWatchStatus(sql, profile.id, watch.id, "active");
+
+    const [expiredOffer] = await sql<{ id: string }[]>`
+      insert into offers (
+        publication_id, product_alias_id, source_offer_id, product_code, raw_title,
+        base_price_cents, offer_key, valid_from, valid_to
+      )
+      select publication.id, ${historicalAliasId}, 'expired-item', 'SYN-EXPIRED',
+        'Synthetic expired candidate', 100, 'expired-candidate-key', '2000-01-01', '2000-01-02'
+      from publications publication
+      where publication.source_url = 'https://example.invalid/history'
+      returning id
+    `;
+    const [expiredMatch] = await sql<{ id: string }[]>`
+      insert into watch_matches (user_id, watch_id, offer_id, outcome, evidence_code)
+      values (${profile.id}, ${watch.id}, ${expiredOffer!.id}, 'needs_verification', 'synthetic_expired')
+      returning id
+    `;
+    expect(await matchForCallback(sql, profile.id, expiredMatch!.id)).toBeNull();
+    expect((await listIdentityCandidates(sql, profile.id, "2026-12-14")).total).toBe(1);
   });
 
   it("deletes private data while retaining shared commercial facts", async () => {

@@ -11,11 +11,14 @@ import { createTelegramClient, romeCalendarDate } from "@volantini-watch/shared"
 import {
   ensureSource,
   finishSourceCheck,
+  markPublicationContentVerified,
+  readPublicationContent,
   readSourceConfig,
   recordOffer,
   recordPublicationRun,
-  setSourceEnabled,
+  savePublicationContent,
   startSourceCheck,
+  touchPublicationOffers,
   upsertPublication,
   upsertStore,
   type OfferRecord,
@@ -25,6 +28,13 @@ import { databaseUrlFromEnvironment, migrateDatabase } from "./db/migrate.js";
 import { fixtureDirectory } from "./repo-root.js";
 import { mapPilotOffer } from "./offer-mapper.js";
 import { pilotChainSettings, pilotSourceId, type PilotChainSettings } from "./config.js";
+import {
+  fetchPublicationContent,
+  PILOT_PARSER_VERSION,
+  storedContentFromSnapshot,
+  type PublicationSnapshot,
+} from "./publication-content.js";
+import { scanHealth, type ScanHealth } from "./scan-health.js";
 import {
   buildDigitalGridUrl,
   parseDigitalGridResponse,
@@ -60,6 +70,9 @@ export interface ScanSummary {
   digestCreated: boolean;
   messagesSent: number;
   messagesPending: number;
+  unchangedPublications: number;
+  health: ScanHealth;
+  fatalReasons: string[];
   errors: string[];
   sampleOffers: OfferRecord[];
 }
@@ -71,6 +84,7 @@ interface PublicationOutcome {
   rejected: number;
   ignored: number;
   errors: string[];
+  unchanged: boolean;
 }
 
 function errorMessage(error: unknown): string {
@@ -140,6 +154,9 @@ async function runFixture(productFilter: string | null): Promise<ScanSummary> {
     digestCreated: false,
     messagesSent: 0,
     messagesPending: 0,
+    unchangedPublications: 0,
+    health: scanHealth({ fatalReasons: [], errors: [], rejected: page.invalidItems.length }),
+    fatalReasons: [],
     errors: [],
     sampleOffers: displayedOffers(offers, productFilter),
   };
@@ -185,19 +202,76 @@ async function processPublication(
     rows: settings.pageSize,
   });
   await adapter.assertPublicPathAllowed(endpoint);
-  const result = await adapter.getPublicationOffers({
-    abbrev: storeAbbrev,
-    codPromo: publication.codPromo,
-    rows: settings.pageSize,
-    maxPages: 100,
-  });
+  let snapshot: PublicationSnapshot;
+  if (sql) {
+    const existing = await readPublicationContent(sql, publicationId);
+    const fetched = await fetchPublicationContent(
+      ({ page, etag, lastModified }) =>
+        adapter.getOfferPageContent(
+          {
+            abbrev: storeAbbrev,
+            codPromo: publication.codPromo,
+            page,
+            rows: settings.pageSize,
+          },
+          { etag, lastModified },
+        ),
+      existing,
+      PILOT_PARSER_VERSION,
+      100,
+    );
+    if (fetched.unchanged) {
+      await touchPublicationOffers(sql, publicationId);
+      await markPublicationContentVerified(sql, publicationId);
+      const errors = fetched.content.rejectedCount > 0
+        ? [`Unchanged publication retains ${fetched.content.rejectedCount} previously rejected items`]
+        : [];
+      if (checkId) {
+        await recordPublicationRun(sql, {
+          checkId,
+          publicationId,
+          status: fetched.content.rejectedCount > 0 ? "partial" : "ok",
+          pagesRead: fetched.content.pageCount,
+          itemCount: fetched.content.itemFound,
+          rejectedCount: fetched.content.rejectedCount,
+          errorSummary: errors[0] ?? null,
+        });
+      }
+      return {
+        offers: [],
+        inserted: 0,
+        seen: fetched.content.acceptedCount,
+        rejected: fetched.content.rejectedCount,
+        ignored: fetched.content.ignoredCount,
+        errors,
+        unchanged: true,
+      };
+    }
+    snapshot = fetched.snapshot;
+  } else {
+    const result = await adapter.getPublicationOffers({
+      abbrev: storeAbbrev,
+      codPromo: publication.codPromo,
+      rows: settings.pageSize,
+      maxPages: 100,
+    });
+    snapshot = {
+      itemFound: result.itemFound,
+      items: result.items,
+      invalidItems: result.invalidItems,
+      ignoredItemCount: result.ignoredItemCount,
+      pageCount: result.pageCount,
+      contentHash: "",
+      pages: [],
+    };
+  }
   const offers: OfferRecord[] = [];
-  const errors = result.invalidItems.map((invalid) => {
+  const errors = snapshot.invalidItems.map((invalid) => {
     const issue = invalid.error.issues[0];
     const path = issue?.path.join(".") || "item";
     return `Invalid item on page ${invalid.page + 1}, index ${invalid.index + 1}: ${path}: ${issue?.message ?? "validation failed"}`;
   });
-  for (const item of result.items) {
+  for (const item of snapshot.items) {
     try {
       offers.push(
         mapPilotOffer(item, {
@@ -227,20 +301,36 @@ async function processPublication(
       checkId,
       publicationId,
       status: rejected > 0 ? "partial" : "ok",
-      pagesRead: result.pageCount,
-      itemCount: result.itemFound,
+      pagesRead: snapshot.pageCount,
+      itemCount: snapshot.itemFound,
       rejectedCount: rejected,
       errorSummary: errors.length > 0 ? errors.slice(0, 20).join("\n") : null,
     });
+    await savePublicationContent(
+      sql,
+      storedContentFromSnapshot(publicationId, snapshot, offers.length, rejected, PILOT_PARSER_VERSION),
+    );
   }
-  return { offers, inserted, seen, rejected, ignored: result.ignoredItemCount, errors };
+  return {
+    offers,
+    inserted,
+    seen,
+    rejected,
+    ignored: snapshot.ignoredItemCount,
+    errors,
+    unchanged: false,
+  };
+}
+
+function ownerTelegramIdFromEnvironment(env: NodeJS.ProcessEnv | undefined): string | null {
+  return env?.OWNER_TELEGRAM_ID?.trim() || process.env.OWNER_TELEGRAM_ID?.trim() || null;
 }
 
 async function retryOwnerDeliveries(
   sql: Sql,
   env: NodeJS.ProcessEnv | undefined,
 ): Promise<{ sent: number; pending: number } | null> {
-  const ownerTelegramId = env?.OWNER_TELEGRAM_ID?.trim() || process.env.OWNER_TELEGRAM_ID?.trim();
+  const ownerTelegramId = ownerTelegramIdFromEnvironment(env);
   const owner = ownerTelegramId ? await profileByTelegramId(sql, ownerTelegramId) : null;
   if (!owner) return null;
   const token = env?.TELEGRAM_BOT_TOKEN?.trim() || process.env.TELEGRAM_BOT_TOKEN?.trim();
@@ -292,6 +382,9 @@ async function loadScanLocations(sql: Sql): Promise<ScanLocation[]> {
 }
 
 async function runLive(options: ScanOptions): Promise<ScanSummary> {
+  if (!options.dryRun && !ownerTelegramIdFromEnvironment(options.env)) {
+    throw new Error("OWNER_TELEGRAM_ID is required for persistent scans");
+  }
   const sql = options.dryRun
     ? null
     : postgres(databaseUrlFromEnvironment(options.env), { max: 1, prepare: false });
@@ -299,12 +392,20 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
   // database; only writes are skipped.
   const readSql = sql ?? postgres(databaseUrlFromEnvironment(options.env), { max: 1, prepare: false });
   const errors: string[] = [];
+  const fatalReasons: string[] = [];
+  const recordFailure = (message: string): void => {
+    errors.push(message);
+    fatalReasons.push(message);
+  };
   let checkId: string | null = null;
   let inserted = 0;
   let seen = 0;
   let rejected = 0;
   let ignored = 0;
   let publicationCount = 0;
+  let successfulPublicationCount = 0;
+  let unchangedPublications = 0;
+  let observedOffers = 0;
   let storeCount = 0;
   let watches = 0;
   let matches = 0;
@@ -318,16 +419,17 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
     if (sql) {
       await migrateDatabase(sql);
       await ensureSource(sql, pilotSourceId);
-      await setSourceEnabled(sql, pilotSourceId, true);
-      checkId = await startSourceCheck(sql, pilotSourceId);
     }
     const sourceConfig = await readSourceConfig(readSql, pilotSourceId);
+    // Source enablement and prohibitions are human controls. A scan must never
+    // re-enable its own source, otherwise the database kill switch is meaningless.
     const settings = pilotChainSettings(options.env, sourceConfig);
     const adapter = new PilotChainAdapter({
       baseUrl: settings.baseUrl,
       minIntervalMs: settings.requestIntervalMs,
       maxRetries: 2,
     });
+    if (sql) checkId = await startSourceCheck(sql, pilotSourceId);
     await adapter.assertPublicPathAllowed("/services/istituzionale35/all-stores.json");
     const allStores = await adapter.listStores();
     const byAbbrev = new Map(allStores.map((store) => [store.abbrev, store]));
@@ -339,8 +441,8 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
           await loadScanLocations(readSql),
         ).map((store) => store.abbrev);
     if (scanAbbrevs.length === 0) {
-      errors.push(
-        "No stores selected: set the owner CAP with /cap or list PILOT_CHAIN_STORE_ABBREVS explicitly",
+      recordFailure(
+        "No stores selected: set the owner CAP with /cap or configure eligible stores explicitly",
       );
     }
 
@@ -394,6 +496,9 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
               sql,
               checkId,
             );
+            successfulPublicationCount += 1;
+            if (outcome.unchanged) unchangedPublications += 1;
+            observedOffers += outcome.unchanged ? outcome.seen : outcome.offers.length;
             allOffers.push(...outcome.offers);
             inserted += outcome.inserted;
             seen += outcome.seen;
@@ -409,39 +514,55 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       }
     }
 
-    const status = errors.length > 0 || rejected > 0 ? "partial" : "ok";
+    const collectionFailed = scanAbbrevs.length === 0 ||
+      storeCount === 0 ||
+      (publicationCount > 0 && successfulPublicationCount === 0);
+    if (collectionFailed && fatalReasons.length === 0) {
+      recordFailure("No store or publication was scanned successfully");
+    }
+    const status = collectionFailed
+      ? "failed"
+      : errors.length > 0 || rejected > 0
+        ? "partial"
+        : "ok";
     if (sql && checkId) {
       await finishSourceCheck(
         sql,
         checkId,
         status,
-        { publications: publicationCount, offers: allOffers.length, rejected },
+        { publications: publicationCount, offers: observedOffers, rejected },
         errors.length > 0 ? errors.slice(0, 20).join("\n") : null,
       );
-      const ownerTelegramId = options.env?.OWNER_TELEGRAM_ID?.trim() || process.env.OWNER_TELEGRAM_ID?.trim();
+      const ownerTelegramId = ownerTelegramIdFromEnvironment(options.env);
       const owner = ownerTelegramId ? await profileByTelegramId(sql, ownerTelegramId) : null;
-      if (owner) {
-        try {
-          const digestDate = romeCalendarDate();
-          const matching = await matchOwnerWatches(sql, owner.id, digestDate);
-          watches = matching.watches;
-          matches = matching.matches;
-          alerts = matching.alerts;
-          const digest = await createDailyDigest(sql, {
-            userId: owner.id,
-            digestDate,
-            sourceCheckIds: [checkId],
-          });
-          digestCreated = digest.created;
-        } catch {
-          errors.push("Matching/digest stage failed; pending deliveries were retained");
+      if (!owner) {
+        recordFailure("Owner profile not found; run /start in the configured Telegram bot");
+      } else {
+        // A failed collection must not turn older offers into fresh alerts.
+        // Pending deliveries are still retried below.
+        if (!collectionFailed) {
+          try {
+            const digestDate = romeCalendarDate();
+            const matching = await matchOwnerWatches(sql, owner.id, digestDate);
+            watches = matching.watches;
+            matches = matching.matches;
+            alerts = matching.alerts;
+            const digest = await createDailyDigest(sql, {
+              userId: owner.id,
+              digestDate,
+              sourceCheckIds: [checkId],
+            });
+            digestCreated = digest.created;
+          } catch {
+            recordFailure("Matching/digest stage failed; pending deliveries were retained");
+          }
         }
         try {
           const delivery = await retryOwnerDeliveries(sql, options.env);
           messagesSent = delivery?.sent ?? 0;
           messagesPending = delivery?.pending ?? 0;
         } catch {
-          errors.push("Telegram delivery retry failed; pending deliveries were retained");
+          recordFailure("Telegram delivery retry failed; pending deliveries were retained");
         }
       }
     }
@@ -450,7 +571,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       mode: options.dryRun ? "live-dry-run" : "live-persist",
       stores: storeCount,
       publications: publicationCount,
-      offers: allOffers.length,
+      offers: observedOffers,
       inserted,
       seen,
       rejected,
@@ -464,6 +585,9 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       digestCreated,
       messagesSent,
       messagesPending,
+      unchangedPublications,
+      health: scanHealth({ fatalReasons, errors, rejected }),
+      fatalReasons,
       errors,
       sampleOffers: displayedOffers(allOffers, options.productFilter ?? null),
     };
@@ -473,7 +597,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
         sql,
         checkId,
         "failed",
-        { publications: publicationCount, offers: allOffers.length, rejected },
+        { publications: publicationCount, offers: observedOffers, rejected },
         errorMessage(error),
       );
     }

@@ -19,6 +19,7 @@ import {
   getWatch,
   listChainExclusions,
   listSources,
+  listIdentityCandidates,
   listOffersForWatch,
   listWatches,
   markWatchPurchased,
@@ -184,6 +185,39 @@ export async function handleOwnerMessage(
     if (command === "/list") {
       const watches = await listWatches(sql, profile.id);
       return { text: watches.length === 0 ? it.noWatches : watches.map(watchLabel).join("\n\n") };
+    }
+    if (command === "/candidates") {
+      const candidates = await listIdentityCandidates(sql, profile.id);
+      if (candidates.items.length === 0) return { text: it.noCandidates };
+      const blocks = candidates.items.map((candidate, index) => {
+        const identity = [candidate.category, candidate.brand, candidate.productLine, candidate.variant]
+          .filter((value): value is string => value !== null)
+          .join(" / ");
+        const cents = candidate.effectiveTotalPriceCents ?? candidate.promoPriceCents ?? candidate.basePriceCents;
+        const title = candidate.rawTitle.length <= 240
+          ? candidate.rawTitle
+          : `${candidate.rawTitle.slice(0, 239)}…`;
+        return [
+          `<b>${index + 1}. ${escapeTelegramHtml(title)}</b>`,
+          escapeTelegramHtml(it.candidateWatch(identity)),
+          `<a href="${escapeTelegramHtml(candidate.sourceUrl)}">${it.candidateSource}</a>`,
+          it.candidatePrice((cents / 100).toFixed(2).replace(".", ",")),
+          it.candidateValidity(candidate.validFrom, candidate.validTo),
+        ].join("\n");
+      });
+      return {
+        text: `${it.candidateHeader(candidates.items.length, candidates.total)}\n\n${blocks.join("\n\n")}`,
+        inlineKeyboard: candidates.items.map((candidate) => [{
+          text: it.confirmIdentity,
+          callbackData: `i:c:${candidate.matchId}`,
+        }, {
+          text: it.rejectIdentity,
+          callbackData: `i:r:${candidate.matchId}`,
+        }, {
+          text: it.ignore,
+          callbackData: `i:i:${candidate.matchId}`,
+        }]),
+      };
     }
     if (command === "/offers") {
       const watchId = message.text.slice(command.length).trim();

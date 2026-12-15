@@ -13,6 +13,7 @@ async function withTransaction<T>(
 import {
   canonicalProductIdentity,
   normalizeProductText,
+  romeCalendarDate,
   type ProductFacets,
   type UnitPriceUnit,
 } from "@volantini-watch/shared";
@@ -513,10 +514,14 @@ export async function matchForCallback(
     select m.id, m.watch_id, m.outcome, m.promoted_from_alternative,
       pa.id as alias_id, pa.product_id, p.brand_key
     from watch_matches m
+    join watch_items w on w.id = m.watch_id and w.user_id = m.user_id
     join offers o on o.id = m.offer_id
     join product_aliases pa on pa.id = o.product_alias_id
     left join products p on p.id = pa.product_id
     where m.id = ${matchId} and m.user_id = ${userId} and m.is_current
+      and w.status = 'active'
+      and (o.valid_from is null or o.valid_from <= (now() at time zone 'Europe/Rome')::date)
+      and (o.valid_to is null or o.valid_to >= (now() at time zone 'Europe/Rome')::date)
   `;
   return row
     ? {
@@ -529,6 +534,90 @@ export async function matchForCallback(
         brandKey: row.brand_key,
       }
     : null;
+}
+
+export interface IdentityCandidateRecord {
+  matchId: string;
+  watchId: string;
+  category: string;
+  brand: string | null;
+  productLine: string | null;
+  variant: string | null;
+  rawTitle: string;
+  effectiveTotalPriceCents: number | null;
+  promoPriceCents: number | null;
+  basePriceCents: number;
+  validFrom: string | null;
+  validTo: string | null;
+  sourceUrl: string;
+}
+
+export interface IdentityCandidateList {
+  total: number;
+  items: IdentityCandidateRecord[];
+}
+
+/** Current unresolved exact-watch candidates owned by one profile. */
+export async function listIdentityCandidates(
+  sql: QuerySql,
+  userId: string,
+  asOf: string = romeCalendarDate(),
+  limit = 10,
+): Promise<IdentityCandidateList> {
+  const boundedLimit = Math.min(Math.max(Math.trunc(limit), 1), 20);
+  const rows = await sql<{
+    match_id: string;
+    watch_id: string;
+    category: string;
+    brand: string | null;
+    product_line: string | null;
+    variant: string | null;
+    raw_title: string;
+    effective_total_price_cents: number | null;
+    promo_price_cents: number | null;
+    base_price_cents: number;
+    valid_from: string | null;
+    valid_to: string | null;
+    source_url: string;
+    total: number;
+  }[]>`
+    select m.id as match_id, m.watch_id, p.category, p.brand, p.product_line, p.variant,
+      o.raw_title, o.effective_total_price_cents, o.promo_price_cents, o.base_price_cents,
+      o.valid_from::text as valid_from, o.valid_to::text as valid_to, publication.source_url,
+      count(*) over()::int as total
+    from watch_matches m
+    join watch_items w on w.id = m.watch_id and w.user_id = m.user_id
+    join products p on p.id = w.product_id
+    join offers o on o.id = m.offer_id
+    join publications publication on publication.id = o.publication_id
+    where m.user_id = ${userId}
+      and w.match_basis = 'exact'
+      and w.status = 'active'
+      and m.outcome = 'needs_verification'
+      and m.is_current
+      and (o.valid_from is null or o.valid_from <= ${asOf}::date)
+      and (o.valid_to is null or o.valid_to >= ${asOf}::date)
+    order by o.valid_to nulls last, m.last_matched_at desc, m.id
+    limit ${boundedLimit}
+  `;
+  return {
+    total: rows[0]?.total ?? 0,
+    items: rows.map((row) => ({
+      matchId: row.match_id,
+      watchId: row.watch_id,
+      category: row.category,
+      brand: row.brand,
+      productLine: row.product_line,
+      variant: row.variant,
+      rawTitle: row.raw_title,
+      effectiveTotalPriceCents: row.effective_total_price_cents,
+      promoPriceCents: row.promo_price_cents,
+      basePriceCents: row.base_price_cents,
+      validFrom: row.valid_from,
+      validTo: row.valid_to,
+      sourceUrl: row.source_url,
+    })),
+  };
 }
 
 export async function decideIdentity(

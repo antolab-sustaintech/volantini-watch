@@ -3,7 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { migrateDatabase } from "./migrate.js";
 import {
   ensureSource,
+  markPublicationContentVerified,
+  readPublicationContent,
   recordOffer,
+  savePublicationContent,
+  touchPublicationOffers,
   upsertPublication,
   upsertStore,
   type OfferRecord,
@@ -139,6 +143,52 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     `;
     expect(reverted.find((row) => row.raw_title === offer.rawTitle)?.is_superseded).toBe(false);
     expect(reverted.find((row) => row.raw_title !== offer.rawTitle)?.is_superseded).toBe(true);
+  });
+
+  it("stores content identity and HTTP validators without storing source content", async () => {
+    await savePublicationContent(sql, {
+      publicationId,
+      parserVersion: "parser-v1",
+      contentHash: "combined-hash",
+      itemFound: 2,
+      acceptedCount: 2,
+      rejectedCount: 0,
+      ignoredCount: 1,
+      pageCount: 2,
+      pages: [
+        { contentHash: "page-a", etag: '"a"', lastModified: null },
+        { contentHash: "page-b", etag: null, lastModified: "Mon, 14 Dec 2026 05:30:00 GMT" },
+      ],
+    });
+    const loaded = await readPublicationContent(sql, publicationId);
+    expect(loaded).toMatchObject({
+      publicationId,
+      parserVersion: "parser-v1",
+      contentHash: "combined-hash",
+      pageCount: 2,
+      pages: [
+        { contentHash: "page-a", etag: '"a"', lastModified: null },
+        { contentHash: "page-b", etag: null, lastModified: "Mon, 14 Dec 2026 05:30:00 GMT" },
+      ],
+    });
+    await savePublicationContent(sql, {
+      publicationId,
+      parserVersion: "parser-v1",
+      contentHash: "new-hash",
+      itemFound: 1,
+      acceptedCount: 1,
+      rejectedCount: 0,
+      ignoredCount: 0,
+      pageCount: 1,
+      pages: [{ contentHash: "page-c", etag: '"c"', lastModified: null }],
+    });
+    expect((await readPublicationContent(sql, publicationId))?.pages).toHaveLength(1);
+    await markPublicationContentVerified(sql, publicationId);
+    await recordOffer(sql, offer);
+    const before = await sql<{ last_seen: Date }[]>`select last_seen from offers`;
+    await touchPublicationOffers(sql, publicationId);
+    const after = await sql<{ last_seen: Date }[]>`select last_seen from offers`;
+    expect(after[0]!.last_seen.getTime()).toBeGreaterThanOrEqual(before[0]!.last_seen.getTime());
   });
 
   it("enables RLS without creating public policies", async () => {

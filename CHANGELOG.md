@@ -29,8 +29,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reviewed source host persisted in `sources.base_url`/`terms_reviewed_at` through `pnpm source:configure <origin> [--reviewed]`, which checks robots.txt before enabling and keeps a prohibited source disabled.
 - Geography-derived store selection for scans: the owner CAP and radius choose stores, with custom and anywhere watches supported and `PILOT_CHAIN_STORE_ABBREVS` retained as an explicit override.
 - Source onboarding documentation covering the reviewed-host bootstrap and the separate work required for a new retailer adapter.
+- `/candidates` Telegram command for reviewing unresolved exact-watch candidates after the digest, with current/active/stale callback checks.
+- Publication content-identity cache using HTTP validators and content hashes; unchanged publications update observation and coverage state without remapping offers.
+- Scheduled scanner workflow with migrations, required-secret checks, concurrency control, timeout, and log-safe operational scan summaries that exclude offer samples, source titles, diagnostic filters, and raw errors.
+- Cross-store alert grouping for equivalent offers, with a new alert only when availability changes.
 
 ### Fixed
+
+- Scans no longer re-enable their own source, restoring the database kill switch.
+- Persistent scans fail visibly when collection finds no successful store/publication, the owner profile is missing, or matching/delivery fails. Failed collections do not create matches from older offers.
 
 - Workspace packages are built before `next build`, so a bare `apps/web` build resolves `@volantini-watch/shared` and `@volantini-watch/db` (Vercel deployment).
 - The configured owner receives an explicit `/start` hint instead of silence when no profile exists, and `OWNER_TELEGRAM_ID` is trimmed before authorization.

@@ -1,5 +1,6 @@
 export {
   PilotChainAdapter,
+  type ConditionalOfferPage,
   type OfferPageRequest,
   type PublicationOffersRequest,
 } from "./adapter.js";
@@ -9,6 +10,8 @@ export {
   PilotChainClient,
   PilotChainHttpError,
   VOLANTINI_WATCH_USER_AGENT,
+  type ConditionalTextResult,
+  type ConditionalValidators,
   type DigitalGridUrlParams,
   type PilotChainClientOptions,
 } from "./client.js";

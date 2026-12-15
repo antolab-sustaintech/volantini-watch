@@ -10,6 +10,18 @@ export interface DigitalGridUrlParams {
   codPromo: string;
 }
 
+export interface ConditionalValidators {
+  etag?: string | null;
+  lastModified?: string | null;
+}
+
+export interface ConditionalTextResult {
+  notModified: boolean;
+  text: string | null;
+  etag: string | null;
+  lastModified: string | null;
+}
+
 export interface PilotChainClientOptions {
   baseUrl: string | URL;
   fetchImpl?: typeof globalThis.fetch;
@@ -83,6 +95,11 @@ function retryAfterMilliseconds(
 }
 
 /** A sequential, rate-limited public HTTP client. It never bypasses blocks. */
+function responseHeader(response: Response, name: string): string | null {
+  const value = response.headers.get(name)?.replace(/[\r\n]/g, "").trim();
+  return value ? value.slice(0, 1_024) : null;
+}
+
 export class PilotChainClient {
   readonly baseUrl: URL;
   private readonly fetchImpl: typeof globalThis.fetch;
@@ -115,8 +132,8 @@ export class PilotChainClient {
     this.now = options.now ?? Date.now;
   }
 
-  get(path: string | URL): Promise<Response> {
-    const request = this.requestQueue.then(() => this.getWithRetry(path));
+  get(path: string | URL, headers: Readonly<Record<string, string>> = {}): Promise<Response> {
+    const request = this.requestQueue.then(() => this.getWithRetry(path, headers));
     this.requestQueue = request.then(
       () => undefined,
       () => undefined,
@@ -134,6 +151,27 @@ export class PilotChainClient {
     const response = await this.get(path);
     if (!response.ok) throw new PilotChainHttpError(response.status, new URL(response.url || path, this.baseUrl));
     return response.text();
+  }
+
+  /**
+   * Fetch text with optional HTTP validators. A 304 has no body and is returned
+   * as a successful unchanged observation, not as an error.
+   */
+  async getConditionalText(
+    path: string | URL,
+    validators: ConditionalValidators = {},
+  ): Promise<ConditionalTextResult> {
+    const headers: Record<string, string> = {};
+    if (validators.etag) headers["If-None-Match"] = validators.etag;
+    if (validators.lastModified) headers["If-Modified-Since"] = validators.lastModified;
+    const response = await this.get(path, headers);
+    const etag = responseHeader(response, "etag");
+    const lastModified = responseHeader(response, "last-modified");
+    if (response.status === 304) {
+      return { notModified: true, text: null, etag: etag ?? validators.etag ?? null, lastModified: lastModified ?? validators.lastModified ?? null };
+    }
+    if (!response.ok) throw new PilotChainHttpError(response.status, new URL(response.url || path, this.baseUrl));
+    return { notModified: false, text: await response.text(), etag, lastModified };
   }
 
   async isPathAllowedByRobots(path: string | URL): Promise<boolean> {
@@ -159,12 +197,15 @@ export class PilotChainClient {
     );
   }
 
-  private async getWithRetry(path: string | URL): Promise<Response> {
+  private async getWithRetry(
+    path: string | URL,
+    headers: Readonly<Record<string, string>>,
+  ): Promise<Response> {
     const url = new URL(path, this.baseUrl);
 
     for (let attempt = 0; ; attempt += 1) {
       await this.waitForRequestSlot();
-      const response = await this.fetchWithTimeout(url);
+      const response = await this.fetchWithTimeout(url, headers);
 
       if (response.status === 401 || response.status === 403) {
         throw new PilotChainHttpError(response.status, url);
@@ -193,7 +234,10 @@ export class PilotChainClient {
     this.lastRequestAt = this.now();
   }
 
-  private async fetchWithTimeout(url: URL): Promise<Response> {
+  private async fetchWithTimeout(
+    url: URL,
+    extraHeaders: Readonly<Record<string, string>>,
+  ): Promise<Response> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -201,6 +245,7 @@ export class PilotChainClient {
         headers: {
           Accept: "application/json, text/html;q=0.9, text/plain;q=0.8",
           "User-Agent": VOLANTINI_WATCH_USER_AGENT,
+          ...extraHeaders,
         },
         redirect: "follow",
         signal: controller.signal,

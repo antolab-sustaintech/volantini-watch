@@ -1,0 +1,77 @@
+name: Scheduled scanner
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: volantini-watch-scanner
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate scanner secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OWNER_TELEGRAM_ID: ${{ secrets.OWNER_TELEGRAM_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          test -n "$DATABASE_URL" || { echo "::error::DATABASE_URL secret is missing"; exit 1; }
+          test -n "$OWNER_TELEGRAM_ID" || { echo "::error::OWNER_TELEGRAM_ID secret is missing"; exit 1; }
+          test -n "$TELEGRAM_BOT_TOKEN" || { echo "::error::TELEGRAM_BOT_TOKEN secret is missing"; exit 1; }
+
+      - name: Apply database migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm db:migrate
+
+      - name: Run scanner
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OWNER_TELEGRAM_ID: ${{ secrets.OWNER_TELEGRAM_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        shell: bash
+        # This mode emits only operational metrics and fixed failure reasons.
+        # Offer samples, source titles, diagnostic filters, and raw errors stay out of Actions logs.
+        run: |
+          set -o pipefail
+          pnpm --silent scan:summary | tee "$RUNNER_TEMP/scan-summary.json"
+
+      - name: Publish scan summary
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -s "$RUNNER_TEMP/scan-summary.json" ]; then
+            echo "No scan summary was produced." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### Scanner result"
+            echo '```json'
+            cat "$RUNNER_TEMP/scan-summary.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

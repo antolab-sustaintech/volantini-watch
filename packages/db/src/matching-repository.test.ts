@@ -403,6 +403,55 @@ describeDatabase("matching repository integration", () => {
     );
   });
 
+  it("groups equivalent store-specific offers and alerts again only for added availability", async () => {
+    const profile = await createOwner("2013");
+    const watch = await createExactWatch(sql, profile.id, {
+      ...exactInput("store-grouping"),
+      options: watchOptions(),
+    });
+    const [secondStore] = await sql<{ id: string }[]>`
+      insert into stores (source_id, external_id, name, lat, lon)
+      values (${sourceA}, 'store-grouping-two', 'Synthetic second store', 45.01, 9.01) returning id
+    `;
+    const [thirdStore] = await sql<{ id: string }[]>`
+      insert into stores (source_id, external_id, name, lat, lon)
+      values (${sourceA}, 'store-grouping-three', 'Synthetic third store', 45.02, 9.02) returning id
+    `;
+    const alias = await seedAlias({
+      key: "store-grouping-alias",
+      title: "Synthetic grouped offer",
+      productId: watch.productId,
+    });
+    const offerA = await seedOffer({ key: "store-group-a", aliasId: alias, storeIds: [nearStoreId] });
+    const offerB = await seedOffer({ key: "store-group-b", aliasId: alias, storeIds: [secondStore!.id] });
+
+    await expect(matchOwnerWatches(sql, profile.id, asOf)).resolves.toEqual({
+      watches: 1,
+      matches: 2,
+      alerts: 1,
+    });
+    const rows = await matchRows(watch.id);
+    expect(rows.map((row) => row.offer_id)).toEqual(sorted([offerA, offerB]));
+    expect(rows.every((row) => row.eligible_store_count === 2)).toBe(true);
+    expect(await alertOfferIds(watch.id)).toHaveLength(1);
+
+    await expect(matchOwnerWatches(sql, profile.id, asOf)).resolves.toEqual({
+      watches: 1,
+      matches: 2,
+      alerts: 0,
+    });
+    expect(await alertOfferIds(watch.id)).toHaveLength(1);
+
+    await seedOffer({ key: "store-group-c", aliasId: alias, storeIds: [thirdStore!.id] });
+    await expect(matchOwnerWatches(sql, profile.id, asOf)).resolves.toEqual({
+      watches: 1,
+      matches: 3,
+      alerts: 1,
+    });
+    expect(await alertOfferIds(watch.id)).toHaveLength(2);
+    expect((await matchRows(watch.id)).every((row) => row.eligible_store_count === 3)).toBe(true);
+  });
+
   it("alerts only generic best-per-brand/unit representatives and dedupes ordinary reruns", async () => {
     const profile = await createOwner("2006");
     const category = "Synthetic aggregation category";

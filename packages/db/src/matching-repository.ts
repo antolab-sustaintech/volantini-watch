@@ -23,6 +23,8 @@ type QuerySql = Sql | TransactionSql;
 interface OfferContext extends Offer {
   sourceId: string;
   firstSeen: Date;
+  basePriceCents: number;
+  promoPriceCents: number | null;
   effectiveTotalPriceCents: number | null;
   mechanicCode: string | null;
   paidQuantity: number | null;
@@ -63,6 +65,8 @@ async function loadPublicMatchingData(sql: QuerySql, asOf: string): Promise<Publ
       valid_to: string | null;
       source_id: string;
       first_seen: Date;
+      base_price_cents: number;
+      promo_price_cents: number | null;
       effective_total_price_cents: number | null;
       mechanic_code: string | null;
       paid_quantity: number | null;
@@ -73,7 +77,7 @@ async function loadPublicMatchingData(sql: QuerySql, asOf: string): Promise<Publ
     }[]>`
       select o.id, o.product_alias_id, o.effective_unit_price, o.unit_price_unit,
         o.channel, o.valid_from::text as valid_from, o.valid_to::text as valid_to, p.source_id, o.first_seen,
-        o.effective_total_price_cents,
+        o.base_price_cents, o.promo_price_cents, o.effective_total_price_cents,
         o.mechanic_code, o.paid_quantity, o.received_quantity, o.total_base_quantity, o.quantity_unit, o.conditions
       from offers o join publications p on p.id = o.publication_id
       where (o.valid_from is null or o.valid_from <= ${asOf})
@@ -144,6 +148,8 @@ async function loadPublicMatchingData(sql: QuerySql, asOf: string): Promise<Publ
       onlineScopes: onlineScopes.get(row.id) ?? [],
       sourceId: row.source_id,
       firstSeen: row.first_seen,
+      basePriceCents: row.base_price_cents,
+      promoPriceCents: row.promo_price_cents,
       effectiveTotalPriceCents: row.effective_total_price_cents,
       mechanicCode: row.mechanic_code,
       paidQuantity: row.paid_quantity,
@@ -221,30 +227,93 @@ function commercialKey(offer: OfferContext, result: MatchResult): string {
   ])}`;
 }
 
-function scopeFor(
-  offer: OfferContext,
+function scopeForGroup(
+  offers: readonly OfferContext[],
   watch: WatchItem,
   profile: MatchingProfile,
   stores: Store[],
 ): { key: string; storeCount: number } {
   const allowed = getEligibleStoreIds(stores, profile, watch.location);
-  if (offer.channel === "in_store") {
-    const eligible = eligibleStoreIntersection(offer.eligibleStoreIds, allowed);
+  if (offers.every((offer) => offer.channel === "in_store")) {
+    const eligible = [
+      ...new Set(
+        offers.flatMap((offer) => eligibleStoreIntersection(offer.eligibleStoreIds, allowed)),
+      ),
+    ].sort();
     return { key: `stores:${JSON.stringify(eligible)}`, storeCount: eligible.length };
   }
-  const parts: string[] = [];
-  let storeCount = 0;
-  for (const scope of offer.onlineScopes) {
-    if (scope.type === "national_delivery") parts.push("national");
-    if (scope.type === "cap_delivery" && profile.cap && scope.caps.includes(profile.cap)) parts.push(`cap:${profile.cap}`);
-    if (scope.type === "pickup") {
-      const eligible = eligibleStoreIntersection(scope.storeIds, allowed);
-      storeCount += eligible.length;
-      if (eligible.length > 0) parts.push(`pickup:${JSON.stringify(eligible)}`);
+  const parts = new Set<string>();
+  const pickupStores = new Set<string>();
+  for (const offer of offers) {
+    for (const scope of offer.onlineScopes) {
+      if (scope.type === "national_delivery") parts.add("national");
+      if (scope.type === "cap_delivery" && profile.cap && scope.caps.includes(profile.cap)) {
+        parts.add(`cap:${profile.cap}`);
+      }
+      if (scope.type === "pickup") {
+        for (const storeId of eligibleStoreIntersection(scope.storeIds, allowed)) {
+          pickupStores.add(storeId);
+        }
+      }
     }
   }
-  parts.sort();
-  return { key: `online:${parts.join("|")}`, storeCount };
+  if (pickupStores.size > 0) {
+    parts.add(`pickup:${JSON.stringify([...pickupStores].sort())}`);
+  }
+  return { key: `online:${[...parts].sort().join("|")}`, storeCount: pickupStores.size };
+}
+
+interface EquivalentMatchGroup {
+  representative: MatchResult;
+  offers: OfferContext[];
+}
+
+function equivalentOfferGroupKey(offer: OfferContext, result: MatchResult): string {
+  return JSON.stringify([
+    offer.sourceId,
+    offer.aliasId,
+    result.outcome,
+    result.productId,
+    result.promotedFromAlternative,
+    result.targetMet,
+    offer.channel,
+    offer.basePriceCents,
+    offer.promoPriceCents,
+    offer.effectiveTotalPriceCents,
+    offer.unitPrice?.value ?? null,
+    offer.unitPrice?.unit ?? null,
+    offer.mechanicCode,
+    offer.paidQuantity,
+    offer.receivedQuantity,
+    offer.totalBaseQuantity,
+    offer.quantityUnit,
+    offer.validFrom,
+    offer.validTo,
+    offer.conditions,
+  ]);
+}
+
+/**
+ * Fold store-specific rows describing the same commercial offer into one
+ * presentation group while retaining the individual rows for historical scope.
+ */
+function groupEquivalentMatches(
+  results: readonly MatchResult[],
+  offersById: ReadonlyMap<string, OfferContext>,
+): EquivalentMatchGroup[] {
+  const groups = new Map<string, EquivalentMatchGroup>();
+  for (const result of results) {
+    const offer = offersById.get(result.offerId);
+    if (!offer) continue;
+    const key = equivalentOfferGroupKey(offer, result);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.offers.push(offer);
+    } else {
+      groups.set(key, { representative: result, offers: [offer] });
+    }
+  }
+  return [...groups.values()];
 }
 
 interface PreviousAlert {
@@ -439,18 +508,28 @@ export async function matchOwnerWatches(
       watchPreferences(sql, userId, watch.id),
       identityDecisions(sql, userId, watch.id),
     ]);
+    const watchOffers = publicData.offers.filter((offer) => !excluded.has(offer.sourceId));
+    const offersById = new Map(watchOffers.map((offer) => [offer.id, offer]));
     const results = matchWatchOffers({
       watch: watchInput,
       products: publicData.products,
       aliases: publicData.aliases,
-      offers: publicData.offers.filter((offer) => !excluded.has(offer.sourceId)),
+      offers: watchOffers,
       stores: publicData.stores,
       profile: ownerProfile,
       preferences,
       identityDecisions: decisions,
       asOf,
     });
-    const alertRepresentatives = watch.matchBasis === "generic" ? aggregateGenericMatches(results) : results;
+    const equivalentGroups = groupEquivalentMatches(results, offersById);
+    const groupByOfferId = new Map<string, EquivalentMatchGroup>();
+    for (const group of equivalentGroups) {
+      for (const groupedOffer of group.offers) groupByOfferId.set(groupedOffer.id, group);
+    }
+    const displayResults = equivalentGroups.map((group) => group.representative);
+    const alertRepresentatives = watch.matchBasis === "generic"
+      ? aggregateGenericMatches(displayResults)
+      : displayResults;
     const alertOfferIds = new Set(alertRepresentatives.map((result) => result.offerId));
     matchCount += results.length;
     alertCount += await sql.begin(async (transaction) => {
@@ -460,9 +539,13 @@ export async function matchOwnerWatches(
       `;
       let inserted = 0;
       for (const result of results) {
-        const offer = publicData.offers.find((candidate) => candidate.id === result.offerId);
+        const offer = offersById.get(result.offerId);
         if (!offer) continue;
-        const scope = scopeFor(offer, watchInput, ownerProfile, publicData.stores);
+        const equivalentGroup = groupByOfferId.get(result.offerId) ?? {
+          representative: result,
+          offers: [offer],
+        };
+        const scope = scopeForGroup(equivalentGroup.offers, watchInput, ownerProfile, publicData.stores);
         const group = comparisonGroup(result);
         const evidence = result.promotedFromAlternative
           ? watch.discoveryPolicy === "open" ? "open_discovery" : "personal_keep"
