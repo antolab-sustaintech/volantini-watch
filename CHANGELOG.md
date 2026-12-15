@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `pnpm db:migrate` builds workspace dependencies first, fixing fresh GitHub Actions checkouts where the database package had no `dist` output. Scheduled workflow actions were also updated off deprecated Node.js 20 runtimes.
 - Digest messages isolate every offer that has action buttons, so its callback keyboard appears only beneath that offer instead of being combined with unrelated offers.
 - Digest items show eligible shop names instead of only a store count.
 - Generic and brand watches directly return unresolved offers whose normalized title contains their category phrase (and brand phrase for brand watches), without requiring manual exact-watch confirmation or a canonical product.

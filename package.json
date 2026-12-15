@@ -16,7 +16,7 @@
     "test": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/db build && pnpm --recursive test",
     "scan": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/db build && pnpm --filter @volantini-watch/scanner scan",
     "scan:summary": "pnpm --silent --filter @volantini-watch/shared build && pnpm --silent --filter @volantini-watch/db build && pnpm --silent --filter @volantini-watch/scanner scan --summary-only",
-    "db:migrate": "pnpm --filter @volantini-watch/scanner db:migrate",
+    "db:migrate": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/db build && pnpm --filter @volantini-watch/scanner db:migrate",
     "db:import-cap": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts db:import-cap",
     "source:configure": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts source:configure",
     "telegram:set-webhook": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts telegram:set-webhook"
