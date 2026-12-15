@@ -12,6 +12,7 @@ async function withTransaction<T>(
 }
 import {
   canonicalProductIdentity,
+  haversineDistanceKm,
   normalizeProductText,
   romeCalendarDate,
   type ProductFacets,
@@ -736,6 +737,12 @@ export async function markWatchPurchased(
   return rows.length > 0;
 }
 
+export interface WatchOfferStore {
+  name: string;
+  city: string | null;
+  distanceKm: number | null;
+}
+
 export interface WatchOfferRecord {
   matchId: string;
   rawTitle: string;
@@ -745,6 +752,7 @@ export interface WatchOfferRecord {
   unitPriceUnit: UnitPriceUnit | null;
   totalPriceCents: number;
   conditions: string[];
+  stores: WatchOfferStore[];
 }
 
 export async function listOffersForWatch(
@@ -752,6 +760,12 @@ export async function listOffersForWatch(
   userId: string,
   watchId: string,
 ): Promise<WatchOfferRecord[]> {
+  const [origin] = await sql<{ lat: number; lon: number }[]>`
+    select centroid.lat, centroid.lon
+    from profiles profile
+    join cap_centroids centroid on centroid.cap = profile.cap
+    where profile.id = ${userId}
+  `;
   const rows = await sql<{
     match_id: string;
     raw_title: string;
@@ -763,14 +777,25 @@ export async function listOffersForWatch(
     promo_price_cents: number | null;
     base_price_cents: number;
     conditions: string[];
+    stores: { name: string; city: string | null; lat: number; lon: number }[];
   }[]>`
     select m.id as match_id, o.raw_title, p.source_url, m.outcome,
       o.effective_unit_price, o.unit_price_unit, o.effective_total_price_cents,
-      o.promo_price_cents, o.base_price_cents, o.conditions
+      o.promo_price_cents, o.base_price_cents, o.conditions,
+      coalesce(
+        jsonb_agg(
+          jsonb_build_object('name', s.name, 'city', s.city, 'lat', s.lat, 'lon', s.lon)
+          order by s.name, s.city
+        ) filter (where s.id is not null),
+        '[]'::jsonb
+      ) as stores
     from watch_matches m
     join offers o on o.id = m.offer_id
     join publications p on p.id = o.publication_id
+    left join offer_stores os on os.offer_id = o.id
+    left join stores s on s.id = os.store_id
     where m.user_id = ${userId} and m.watch_id = ${watchId} and m.is_current
+    group by m.id, o.id, p.id
     order by m.outcome, o.effective_unit_price nulls last, o.raw_title, m.id
     limit 50
   `;
@@ -783,5 +808,17 @@ export async function listOffersForWatch(
     unitPriceUnit: row.unit_price_unit,
     totalPriceCents: row.effective_total_price_cents ?? row.promo_price_cents ?? row.base_price_cents,
     conditions: row.conditions,
+    stores: (Array.isArray(row.stores) ? row.stores : []).map((store) => ({
+      name: store.name,
+      city: store.city,
+      distanceKm: origin
+        ? Math.round(
+            haversineDistanceKm(
+              { latitude: origin.lat, longitude: origin.lon },
+              { latitude: store.lat, longitude: store.lon },
+            ) * 10,
+          ) / 10
+        : null,
+    })),
   }));
 }

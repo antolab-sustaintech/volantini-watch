@@ -114,10 +114,18 @@ describeDatabase("Telegram webhook processing", () => {
       insert into sources (id, terms_status) values (${sourceId}, 'terms_not_found')
       on conflict (id) do nothing
     `;
+    await sql`
+      insert into cap_centroids (cap, lat, lon) values ('00000', 45, 9)
+      on conflict (cap) do nothing
+    `;
+    await sql`
+      update profiles set cap = '00000' where telegram_user_id = '1001'
+    `;
     const [store] = await sql<{ id: string }[]>`
-      insert into stores (source_id, external_id, name, lat, lon)
-      values (${sourceId}, 'WEBHOOK-STORE', 'Synthetic webhook store', 45, 9)
-      returning id
+      insert into stores (source_id, external_id, name, city, lat, lon)
+      values (
+        ${sourceId}, 'WEBHOOK-STORE', 'Synthetic webhook store', 'Synthetic city', 45.01, 9
+      ) returning id
     `;
     const [publication] = await sql<{ id: string }[]>`
       insert into publications (source_id, store_id, external_id, title, source_url)
@@ -163,6 +171,9 @@ describeDatabase("Telegram webhook processing", () => {
     );
     expect(offers.message?.text).toContain("Synthetic stored category offer 500 g");
     expect(offers.message?.text).toContain("[direct]");
+    expect(offers.message?.text).toContain(
+      "Negozi: Synthetic webhook store (Synthetic city, 1,1 km)",
+    );
     expect(offers.message?.text).not.toContain("<a href=");
   });
 });

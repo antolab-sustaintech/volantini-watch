@@ -236,7 +236,16 @@ export async function handleOwnerMessage(
                 ? it.offerUnitUnavailable
                 : `${offer.effectiveUnitPrice.toFixed(4)} ${offer.unitPriceUnit}`;
               const conditions = offer.conditions.length > 0 ? ` — ${offer.conditions.join("; ").slice(0, 240)}` : "";
-              return `• [${offer.outcome}] ${escapeTelegramHtml(offer.rawTitle.slice(0, 300))} — ${(offer.totalPriceCents / 100).toFixed(2)} €; ${unit}${escapeTelegramHtml(conditions)}`;
+              const stores = offer.stores.length > 0
+                ? `\n   ${escapeTelegramHtml(it.offerStores(offer.stores.map((store) => {
+                    const details = [
+                      store.city,
+                      store.distanceKm === null ? null : it.offerStoreDistance(store.distanceKm),
+                    ].filter((value): value is string => value !== null).join(", ");
+                    return it.offerStoreName(store.name, details);
+                  }).join("; ")))}`
+                : "";
+              return `• [${offer.outcome}] ${escapeTelegramHtml(offer.rawTitle.slice(0, 300))} — ${(offer.totalPriceCents / 100).toFixed(2)} €; ${unit}${escapeTelegramHtml(conditions)}${stores}`;
             }).join("\n"),
       };
     }
