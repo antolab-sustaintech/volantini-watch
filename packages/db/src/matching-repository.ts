@@ -563,7 +563,9 @@ export async function matchOwnerWatches(
             : result.outcome === "alternative"
               ? "comparable_alternative"
               : result.productId === null
-                ? "unresolved_generic_title"
+                ? result.basis === "brand"
+                  ? "unresolved_brand_title"
+                  : "unresolved_generic_title"
                 : "confirmed_structured_identity";
         const [match] = await transaction<{ id: string }[]>`
           insert into watch_matches (

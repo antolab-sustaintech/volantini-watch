@@ -276,23 +276,26 @@ function plausibleUnresolvedExact(
 }
 
 /**
- * Generic discovery may surface an unresolved source description directly when
- * its title contains the requested category phrase. It is deliberately limited
- * to generic watches without structured facet requirements and never grants an
- * exact or brand identity.
+ * Generic and brand discovery may surface an unresolved source description
+ * directly when its title contains the requested criteria. It is deliberately
+ * limited to watches without structured facet requirements and never grants an
+ * exact identity or a canonical product association.
  */
-function plausibleUnresolvedGeneric(
+function plausibleUnresolvedDiscovery(
   alias: ProductAlias,
   watch: WatchItem,
 ): boolean {
   if (
-    watch.basis !== "generic" ||
-    watch.brand !== null ||
+    (watch.basis !== "generic" && watch.basis !== "brand") ||
+    watch.category === null ||
     !Object.values(watch.facets).every((value) => value === null)
   ) {
     return false;
   }
-  return containsPhrase(normalizeMatchText(alias.rawTitle), watch.category);
+  const title = normalizeMatchText(alias.rawTitle);
+  if (!containsPhrase(title, watch.category)) return false;
+  if (watch.basis === "generic") return watch.brand === null;
+  return watch.brand !== null && containsPhrase(title, watch.brand);
 }
 
 function validUnitPrice(price: UnitPrice | null): price is UnitPrice {
@@ -655,7 +658,7 @@ export function matchWatchOffers(input: MatchInput): MatchResult[] {
         }
       } else if (
         !rejectedIdentity &&
-        plausibleUnresolvedGeneric(alias, input.watch)
+        plausibleUnresolvedDiscovery(alias, input.watch)
       ) {
         const target = evaluateTarget(offer, input.watch, null);
         if (target.include) {

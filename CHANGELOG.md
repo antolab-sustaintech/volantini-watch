@@ -38,7 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Digest messages isolate every offer that has action buttons, so its callback keyboard appears only beneath that offer instead of being combined with unrelated offers.
 - Digest items show eligible shop names instead of only a store count.
-- Generic watches directly return unresolved offers whose normalized title contains the generic category phrase, without requiring manual exact-watch confirmation or a canonical product.
+- Generic and brand watches directly return unresolved offers whose normalized title contains their category phrase (and brand phrase for brand watches), without requiring manual exact-watch confirmation or a canonical product.
 - Removed misleading publication-level hyperlinks from Telegram offer messages until verified individual product links are available.
 - `/offers` now re-evaluates matching against stored public offers, so a newly created generic watch returns existing matching offers without waiting for another source scan.
 - `/offers` lists each offer's eligible store names, city, and distance from the profile CAP centroid when available.

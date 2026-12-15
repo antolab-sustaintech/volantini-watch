@@ -264,6 +264,52 @@ describe("exact identity and structured direct matching", () => {
     });
   });
 
+  it("returns unresolved brand offers directly by normalized category and brand phrases", () => {
+    const brandWatch = watch({
+      basis: "brand",
+      productId: null,
+      category: "Dentifricio",
+      brand: "Elmex",
+      facets: {},
+      discoveryPolicy: "curated",
+    });
+    const matched = matchWatchOffers(
+      input({
+        watch: brandWatch,
+        aliases: [{
+          id: "alias-1",
+          productId: null,
+          rawTitle: "ELMEX dentifricio Ripara Smalto 75 ml",
+        }],
+      }),
+    );
+    expect(matched).toHaveLength(1);
+    expect(matched[0]).toMatchObject({
+      basis: "brand",
+      outcome: "direct",
+      productId: null,
+      comparisonUnit: null,
+    });
+
+    expect(matchWatchOffers(input({
+      watch: brandWatch,
+      aliases: [{
+        id: "alias-1",
+        productId: null,
+        rawTitle: "Colgate dentifricio Maximum Caries Protection 100 ml",
+      }],
+    }))).toEqual([]);
+
+    expect(matchWatchOffers(input({
+      watch: { ...brandWatch, facets: { whitening: true } },
+      aliases: [{
+        id: "alias-1",
+        productId: null,
+        rawTitle: "ELMEX dentifricio Ripara Smalto 75 ml",
+      }],
+    }))).toEqual([]);
+  });
+
   it("returns unresolved generic offers directly by normalized category phrase", () => {
     const chipsWatch = genericWatch({
       category: "Patatine",

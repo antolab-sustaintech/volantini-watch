@@ -452,6 +452,63 @@ describeDatabase("matching repository integration", () => {
     expect((await matchRows(watch.id)).every((row) => row.eligible_store_count === 3)).toBe(true);
   });
 
+  it("returns unresolved brand offers directly with distinct evidence", async () => {
+    const profile = await createOwner("2015");
+    const category = "Synthetic raw brand category";
+    const brand = "Synthetic Raw Brand";
+    const watch = await createCriteriaWatch(sql, profile.id, {
+      matchBasis: "brand",
+      category,
+      brand,
+      facets: {},
+      comparisonUnit: "eur_per_l",
+      options: watchOptions({ discoveryPolicy: "curated" }),
+    });
+    const alias = await seedAlias({
+      key: "brand-unresolved",
+      title: "SYNTHETIC RAW BRAND dentifricio formula 75 ml",
+      productId: null,
+    });
+    const offerId = await seedOffer({
+      key: "brand-unresolved-offer",
+      aliasId: alias,
+      unit: "eur_per_l",
+      unitPrice: 3,
+    });
+
+    // The alias title must contain the structured category as well as the brand.
+    await expect(matchOwnerWatches(sql, profile.id, asOf)).resolves.toEqual({
+      watches: 1,
+      matches: 0,
+      alerts: 0,
+    });
+    expect(await alertOfferIds(watch.id)).toEqual([]);
+
+    const matchingAlias = await seedAlias({
+      key: "brand-unresolved-match",
+      title: "SYNTHETIC RAW BRAND SYNTHETIC RAW BRAND CATEGORY formula 75 ml",
+      productId: null,
+    });
+    const matchingOffer = await seedOffer({
+      key: "brand-unresolved-match-offer",
+      aliasId: matchingAlias,
+      unit: "eur_per_l",
+      unitPrice: 3,
+    });
+    await expect(matchOwnerWatches(sql, profile.id, asOf)).resolves.toEqual({
+      watches: 1,
+      matches: 1,
+      alerts: 1,
+    });
+    expect(await matchRows(watch.id)).toEqual([{
+      offer_id: matchingOffer,
+      outcome: "direct",
+      evidence_code: "unresolved_brand_title",
+      eligible_store_count: 1,
+    }]);
+    expect(offerId).toBeDefined();
+  });
+
   it("returns unresolved generic offers directly without catalogue confirmation", async () => {
     const profile = await createOwner("2014");
     const category = "Synthetic raw chips category";

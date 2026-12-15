@@ -75,7 +75,7 @@ Keep/Reject on an alternative instead means “this is a different product I am 
 
 During owner-only operation, confirmed identities can improve the shared catalogue. Multi-user governance is deferred until invites are introduced.
 
-The M2 bot bootstraps this catalogue conservatively for exact and brand watches: creating an exact watch supplies structured canonical-product fields, while source aliases remain unresolved until confirmed through an identity callback. Generic watches are deliberately broader discovery: an unresolved source description matches directly when its normalized title contains the requested generic category phrase and the watch has no structured facet requirements. Such a match remains linked to its unresolved alias and evidence (`unresolved_generic_title`), never to a canonical product identity. Confirmed public aliases/products survive private-profile deletion because they contain no user id.
+The M2 bot keeps exact identity conservative: creating an exact watch supplies structured canonical-product fields, while source aliases remain unresolved until confirmed through an identity callback. Generic and brand watches are deliberately broader discovery: an unresolved source description matches directly when its normalized title contains the requested category phrase, plus the brand phrase for a brand watch, and the watch has no structured facet requirements. Such a match remains linked to its unresolved alias and distinct evidence (`unresolved_generic_title` or `unresolved_brand_title`), never to a canonical product identity. Confirmed public aliases/products survive private-profile deletion because they contain no user id.
 
 ## 4. Offer scope and channel
 
