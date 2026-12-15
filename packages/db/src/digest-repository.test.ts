@@ -24,6 +24,7 @@ interface Fixture {
   userId: string;
   chatId: string;
   watchId: string;
+  storeId: string;
   sourceUrl: string;
   sourceId: string;
   okCheckId: string;
@@ -129,9 +130,10 @@ async function seedFixture(itemCount = 1): Promise<Fixture> {
     `;
     const [match] = await sql<{ id: string }[]>`
       insert into watch_matches (
-        user_id, watch_id, offer_id, outcome, target_met, evidence_code
+        user_id, watch_id, offer_id, outcome, target_met, evidence_code, eligible_store_count
       ) values (
-        ${profile!.id}, ${watch!.id}, ${offer!.id}, 'direct', true, 'synthetic_exact_identity'
+        ${profile!.id}, ${watch!.id}, ${offer!.id}, 'direct', true,
+        'synthetic_exact_identity', 1
       ) returning id
     `;
     const [alert] = await sql<{ id: string }[]>`
@@ -139,7 +141,8 @@ async function seedFixture(itemCount = 1): Promise<Fixture> {
         user_id, watch_id, match_id, commercial_key, scope_key,
         effective_unit_price, effective_total_price_cents, valid_from, valid_to
       ) values (
-        ${profile!.id}, ${watch!.id}, ${match!.id}, ${`commercial-${index}`}, 'synthetic-scope',
+        ${profile!.id}, ${watch!.id}, ${match!.id}, ${`commercial-${index}`},
+        ${`stores:${JSON.stringify([store!.id])}`},
         0.598, 299, '2026-12-10', '2026-12-16'
       ) returning id
     `;
@@ -152,6 +155,7 @@ async function seedFixture(itemCount = 1): Promise<Fixture> {
     userId: profile!.id,
     chatId,
     watchId: watch!.id,
+    storeId: store!.id,
     sourceUrl,
     sourceId,
     okCheckId: okCheck!.id,
@@ -196,7 +200,7 @@ describeDatabase("digest repository", () => {
     const created = await createFixtureDigest(fixture);
 
     expect(created).toMatchObject({ created: true, alertCount: 8 });
-    expect(created.deliveryCount).toBeGreaterThan(1);
+    expect(created.deliveryCount).toBe(8);
 
     const [digest] = await sql<{ id: string; user_id: string; digest_date: string; status: string }[]>`
       select id, user_id, digest_date::text as digest_date, status from digests where id = ${created.digestId}
@@ -224,26 +228,35 @@ describeDatabase("digest repository", () => {
     expect(deliveries.every((delivery) => delivery.status === "pending")).toBe(true);
     expect(deliveries.every((delivery) => delivery.attempt_count === 0)).toBe(true);
     expect(deliveries[0]?.message_text).toContain(`<b>Volantini Watch — ${digestDate}</b>`);
-    expect(deliveries[1]?.message_text).toContain("<b>Volantini Watch (continua)</b>");
+    expect(deliveries.slice(1).every((delivery) =>
+      !delivery.message_text.includes(`Volantini Watch — ${digestDate}`)
+    )).toBe(true);
+    expect(deliveries.every((delivery) => delivery.inline_keyboard.length === 1)).toBe(true);
 
     const messageText = deliveries.map((delivery) => delivery.message_text).join("\n");
     expect(messageText).toContain("Corrispondenze dirette");
     expect(messageText).toContain("Detersivo &lt;Test&gt; &amp;");
-    expect(messageText).toContain(`<a href="${fixture.sourceUrl}">`);
+    expect(messageText).not.toContain("<a href=");
+    expect(messageText).not.toContain(fixture.sourceUrl);
     expect(messageText).toContain("<b>Totale: 2,99 €</b> 🎯");
     expect(messageText).toContain("0,5980 EUR/L");
     expect(messageText).toContain("Quantità: paghi 2, ricevi 3");
     expect(messageText).toContain("Condizione: Carta fedeltà obbligatoria");
     expect(messageText).toContain("Condizione: Massimo 3 confezioni");
     expect(messageText).toContain("Validità: 2026-12-10 – 2026-12-16");
+    expect(messageText).toContain(
+      "Negozi idonei: 1 — Synthetic digest store",
+    );
     expect(deliveries[0]?.message_text).toContain(
       `⚠️ Copertura fonti: ${fixture.sourceId}: failed`,
     );
     expect(messageText).not.toContain(`${fixture.sourceId}: ok`);
-    expect(deliveries.flatMap((delivery) => delivery.inline_keyboard).flat()).toContainEqual({
-      text: "Acquistato",
-      callbackData: `b:${fixture.matchIds[0]}`,
-    });
+    const callbackData = deliveries
+      .flatMap((delivery) => delivery.inline_keyboard)
+      .flat()
+      .map((button) => button.callbackData)
+      .sort();
+    expect(callbackData).toEqual(fixture.matchIds.map((matchId) => `b:${matchId}`).sort());
 
     const sourceChecks = await sql<{ check_id: string }[]>`
       select check_id from digest_source_checks
@@ -455,8 +468,11 @@ describeDatabase("digest repository", () => {
     });
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage.mock.calls[0]?.[0].chatId).toBe(first.chatId);
-    expect(sendMessage.mock.calls[0]?.[0].text).toContain(first.sourceUrl);
-    expect(sendMessage.mock.calls[0]?.[0].text).not.toContain(second.sourceUrl);
+    const sentCallbacks = (sendMessage.mock.calls[0]?.[0].inlineKeyboard ?? [])
+      .flat()
+      .map((button) => button.callbackData);
+    expect(sentCallbacks).toContain(`b:${first.matchIds[0]}`);
+    expect(sentCallbacks).not.toContain(`b:${second.matchIds[0]}`);
     expect(await countPendingDeliveries(sql, first.userId)).toBe(0);
     expect(await countPendingDeliveries(sql, second.userId)).toBe(1);
 

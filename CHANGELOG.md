@@ -36,6 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Digest messages isolate every offer that has action buttons, so its callback keyboard appears only beneath that offer instead of being combined with unrelated offers.
+- Digest items show eligible shop names instead of only a store count.
+- Generic watches directly return unresolved offers whose normalized title contains the generic category phrase, without requiring manual exact-watch confirmation or a canonical product.
+- Removed misleading publication-level hyperlinks from Telegram offer messages until verified individual product links are available.
 - Scans no longer re-enable their own source, restoring the database kill switch.
 - Persistent scans fail visibly when collection finds no successful store/publication, the owner profile is missing, or matching/delivery fails. Failed collections do not create matches from older offers.
 

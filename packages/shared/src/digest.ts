@@ -24,6 +24,7 @@ export interface DigestOfferItem {
   targetMet: boolean | null;
   oneTime: boolean;
   eligibleStoreCount?: number;
+  eligibleStoreNames?: string[];
   promotedFromAlternative?: boolean;
 }
 
@@ -47,7 +48,7 @@ function itemText(item: DigestOfferItem): string {
     : it.digestHeadlinePrice(euros(item.promoPriceCents ?? item.basePriceCents));
   const title = escapeTelegramHtml(short(item.rawTitle));
   const lines = [
-    `• <a href="${escapeTelegramHtml(item.sourceUrl)}">${title}</a> — <b>${price}</b>${item.targetMet ? " 🎯" : ""}`,
+    `• ${title} — <b>${price}</b>${item.targetMet ? " 🎯" : ""}`,
   ];
   lines.push(item.effectiveUnitPrice === null || item.unitPriceUnit === null
     ? it.digestUnitUnavailable
@@ -56,7 +57,13 @@ function itemText(item: DigestOfferItem): string {
     lines.push(it.digestQuantity(item.paidQuantity, item.receivedQuantity));
   }
   if (item.eligibleStoreCount !== undefined && item.eligibleStoreCount > 0) {
-    lines.push(it.digestEligibleStores(item.eligibleStoreCount));
+    const names = item.eligibleStoreNames?.filter((name) => name.length > 0) ?? [];
+    lines.push(names.length > 0
+      ? it.digestEligibleStoresNamed(
+          item.eligibleStoreCount,
+          names.map((name) => escapeTelegramHtml(short(name, 120))).join(", "),
+        )
+      : it.digestEligibleStores(item.eligibleStoreCount));
   }
   for (const condition of item.conditions) lines.push(it.digestCondition(escapeTelegramHtml(short(condition, 240))));
   if (item.validFrom || item.validTo) lines.push(it.digestValidity(item.validFrom, item.validTo));
@@ -95,38 +102,64 @@ export function renderDigest(
   digestDate: string,
   coverageWarnings: string[],
 ): DigestDeliveryDraft[] {
-  const blocks: { text: string; item: DigestOfferItem }[] = [];
-  let previousOutcome: DigestOfferItem["outcome"] | null = null;
-  for (const item of items) {
-    const section = item.outcome === previousOutcome ? "" : `\n<b>${sectionLabels[item.outcome]}</b>\n`;
-    blocks.push({ text: `${section}${itemText(item)}`, item });
-    previousOutcome = item.outcome;
-  }
-  const header = [`<b>${it.digestTitle(escapeTelegramHtml(digestDate))}</b>`];
+  const headerLines = [`<b>${it.digestTitle(escapeTelegramHtml(digestDate))}</b>`];
   if (coverageWarnings.length > 0) {
-    header.push(it.digestCoverage(coverageWarnings.map(escapeTelegramHtml).join("; ")));
+    headerLines.push(it.digestCoverage(coverageWarnings.map(escapeTelegramHtml).join("; ")));
   }
-  const chunks: { text: string; keyboard: TelegramInlineKeyboard }[] = [];
-  let text = `${header.join("\n")}\n`;
-  let keyboard: TelegramInlineKeyboard = [];
-  const flush = (): void => {
-    if (chunks.length > 0 || blocks.length > 0) {
-      chunks.push({ text: text.trimEnd(), keyboard });
-    }
+  const header = headerLines.join("\n");
+  const drafts: { text: string; keyboard: TelegramInlineKeyboard }[] = [];
+  let headerPending = true;
+  const withHeader = (text: string): string => {
+    if (!headerPending) return text;
+    headerPending = false;
+    return `${header}\n\n${text}`;
   };
-  for (const block of blocks) {
-    if (text.length + block.text.length + 1 > 3800 && blocks.length > 0) {
-      flush();
-      text = `<b>${it.digestContinued}</b>\n`;
-      keyboard = [];
+
+  let groupText = "";
+  let groupLength = 0;
+  const flushGroup = (): void => {
+    if (!groupText) return;
+    drafts.push({ text: withHeader(groupText.trimEnd()), keyboard: [] });
+    groupText = "";
+    groupLength = 0;
+  };
+
+  for (const item of items) {
+    const label = `<b>${sectionLabels[item.outcome]}</b>`;
+    const body = itemText(item);
+    const keyboard = buttons(item);
+
+    // Telegram attaches one keyboard to the entire message. Items with actions
+    // therefore get a dedicated message so their buttons cannot be confused
+    // with the actions of another offer.
+    if (keyboard.length > 0) {
+      flushGroup();
+      drafts.push({
+        text: withHeader(`${label}\n${body}`),
+        keyboard,
+      });
+      continue;
     }
-    text += `\n${block.text}\n`;
-    keyboard = [...keyboard, ...buttons(block.item)];
+
+    if (groupText) {
+      if (groupLength + body.length + 1 > 3800) {
+        flushGroup();
+        groupText = `<b>${it.digestContinued}</b>\n\n${body}\n`;
+        groupLength = groupText.length;
+        continue;
+      }
+      groupText += `\n${body}\n`;
+      groupLength += body.length + 2;
+    } else {
+      groupText = `${label}\n${body}\n`;
+      groupLength = groupText.length;
+    }
   }
-  flush();
-  return chunks.map((chunk, sequence) => ({
+  flushGroup();
+
+  return drafts.map((draft, sequence) => ({
     sequence,
-    text: chunk.text,
-    inlineKeyboard: chunk.keyboard,
+    text: draft.text,
+    inlineKeyboard: draft.keyboard,
   }));
 }

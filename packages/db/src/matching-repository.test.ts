@@ -452,6 +452,38 @@ describeDatabase("matching repository integration", () => {
     expect((await matchRows(watch.id)).every((row) => row.eligible_store_count === 3)).toBe(true);
   });
 
+  it("returns unresolved generic offers directly without catalogue confirmation", async () => {
+    const profile = await createOwner("2014");
+    const category = "Synthetic raw chips category";
+    const watch = await createCriteriaWatch(sql, profile.id, {
+      matchBasis: "generic",
+      category,
+      brand: null,
+      facets: {},
+      comparisonUnit: "eur_per_kg",
+      options: watchOptions({ discoveryPolicy: "open" }),
+    });
+    const alias = await seedAlias({
+      key: "generic-unresolved",
+      title: "SYNTHETIC RAW CHIPS CATEGORY paprika 150 g",
+      productId: null,
+    });
+    const offerId = await seedOffer({ key: "generic-unresolved-offer", aliasId: alias });
+
+    await expect(matchOwnerWatches(sql, profile.id, asOf)).resolves.toEqual({
+      watches: 1,
+      matches: 1,
+      alerts: 1,
+    });
+    expect(await matchRows(watch.id)).toEqual([{
+      offer_id: offerId,
+      outcome: "direct",
+      evidence_code: "unresolved_generic_title",
+      eligible_store_count: 1,
+    }]);
+    expect(await alertOfferIds(watch.id)).toEqual([offerId]);
+  });
+
   it("alerts only generic best-per-brand/unit representatives and dedupes ordinary reruns", async () => {
     const profile = await createOwner("2006");
     const category = "Synthetic aggregation category";

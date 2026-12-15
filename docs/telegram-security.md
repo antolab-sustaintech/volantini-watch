@@ -27,7 +27,7 @@ This checklist applies to the owner-only bot. Complete it before enabling the pr
 - [ ] Keep `callback_data` opaque and under 64 UTF-8 bytes. It may reference an intended action/item, but it is not proof of ownership or authorization.
 - [ ] Reject stale, unknown, malformed, or inapplicable callback actions without changing watches, preferences, identity decisions, or delivery state. Telegram retries must remain safe.
 - [ ] Escape all dynamic text used in Telegram HTML output, including watch text and extracted descriptions. Treat incoming Telegram and source text as untrusted.
-- [ ] Send source-page links only: do not upload, retain, or redistribute source PDFs or images through Telegram.
+- [ ] When links are enabled, send only verified source/product page links: do not upload, retain, or redistribute source PDFs or images through Telegram.
 
 ## Testing and operations
 

@@ -275,6 +275,26 @@ function plausibleUnresolvedExact(
   );
 }
 
+/**
+ * Generic discovery may surface an unresolved source description directly when
+ * its title contains the requested category phrase. It is deliberately limited
+ * to generic watches without structured facet requirements and never grants an
+ * exact or brand identity.
+ */
+function plausibleUnresolvedGeneric(
+  alias: ProductAlias,
+  watch: WatchItem,
+): boolean {
+  if (
+    watch.basis !== "generic" ||
+    watch.brand !== null ||
+    !Object.values(watch.facets).every((value) => value === null)
+  ) {
+    return false;
+  }
+  return containsPhrase(normalizeMatchText(alias.rawTitle), watch.category);
+}
+
 function validUnitPrice(price: UnitPrice | null): price is UnitPrice {
   return (
     price !== null &&
@@ -627,6 +647,24 @@ export function matchWatchOffers(input: MatchInput): MatchResult[] {
               offer,
               null,
               "needs_verification",
+              target.met,
+              false,
+            ),
+            alternative: false,
+          });
+        }
+      } else if (
+        !rejectedIdentity &&
+        plausibleUnresolvedGeneric(alias, input.watch)
+      ) {
+        const target = evaluateTarget(offer, input.watch, null);
+        if (target.include) {
+          evaluated.push({
+            result: resultFor(
+              input.watch,
+              offer,
+              null,
+              "direct",
               target.met,
               false,
             ),

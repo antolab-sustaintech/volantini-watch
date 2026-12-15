@@ -237,4 +237,4 @@ Tests use synthetic data or minimal factual field-shape excerpts. The synthetic 
 
 Do not commit complete flyer PDFs, page images, or product-image corpora. Do not use external scraper repositories as implementation references.
 
-Notifications link back to the original source/page. Displaying a retailer-hosted image URL, if ever enabled, requires a separate terms/availability review; storing crops or uploading flyer media to Telegram is not part of the plan.
+Publication source URLs are retained as provenance, but notifications do not display them as individual-product links. Linking to verified product pages requires source-supported URL extraction and review. Displaying a retailer-hosted image URL, if ever enabled, requires a separate terms/availability review; storing crops or uploading flyer media to Telegram is not part of the plan.

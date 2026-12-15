@@ -48,20 +48,53 @@ describe("renderDigest", () => {
       [],
     );
 
-    expect(drafts).toHaveLength(1);
-    const text = drafts[0]?.text ?? "";
-    const direct = text.indexOf("<b>Corrispondenze dirette</b>");
-    const verification = text.indexOf("<b>Da verificare</b>");
-    const alternative = text.indexOf("<b>Alternative</b>");
+    expect(drafts).toHaveLength(3);
+    const combined = drafts.map((draft) => draft.text).join("\n");
+    const direct = combined.indexOf("<b>Corrispondenze dirette</b>");
+    const verification = combined.indexOf("<b>Da verificare</b>");
+    const alternative = combined.indexOf("<b>Alternative</b>");
     expect(direct).toBeGreaterThanOrEqual(0);
     expect(verification).toBeGreaterThan(direct);
     expect(alternative).toBeGreaterThan(verification);
-    expect(text.indexOf("Diretto sintetico")).toBeGreaterThan(direct);
-    expect(text.indexOf("Da verificare sintetico")).toBeGreaterThan(verification);
-    expect(text.indexOf("Alternativa sintetica")).toBeGreaterThan(alternative);
+    expect(combined.indexOf("Diretto sintetico")).toBeGreaterThan(direct);
+    expect(combined.indexOf("Da verificare sintetico")).toBeGreaterThan(verification);
+    expect(combined.indexOf("Alternativa sintetica")).toBeGreaterThan(alternative);
+    expect(drafts[0]?.inlineKeyboard).toEqual([]);
+    expect(drafts[1]?.inlineKeyboard).toHaveLength(1);
+    expect(drafts[2]?.inlineKeyboard).toHaveLength(1);
   });
 
-  it("renders promotion totals, quantities, unit prices, conditions, validity, and source links", () => {
+  it("puts each actionable candidate in its own message with only its own buttons", () => {
+    const drafts = renderDigest(
+      [
+        item({ matchId: "match-75cl", outcome: "needs_verification", rawTitle: "Prodotto 75 cl", eligibleStoreCount: 1 }),
+        item({ matchId: "match-33cl", outcome: "needs_verification", rawTitle: "Prodotto 33 cl", eligibleStoreCount: 1 }),
+      ],
+      "2026-12-15",
+      ["pilot-chain: partial"],
+    );
+
+    expect(drafts).toHaveLength(2);
+    expect(drafts[0]?.text).toContain("Volantini Watch — 2026-12-15");
+    expect(drafts[0]?.text).toContain("Copertura fonti: pilot-chain: partial");
+    expect(drafts[0]?.text).toContain("Prodotto 75 cl");
+    expect(drafts[0]?.text).not.toContain("Prodotto 33 cl");
+    expect(drafts[0]?.inlineKeyboard).toEqual([[
+      { text: "È questo prodotto", callbackData: "i:c:match-75cl" },
+      { text: "Non è questo prodotto", callbackData: "i:r:match-75cl" },
+      { text: "Ignora", callbackData: "i:i:match-75cl" },
+    ]]);
+    expect(drafts[1]?.text).not.toContain("Volantini Watch — 2026-12-15");
+    expect(drafts[1]?.text).toContain("Prodotto 33 cl");
+    expect(drafts[1]?.text).not.toContain("Prodotto 75 cl");
+    expect(drafts[1]?.inlineKeyboard).toEqual([[
+      { text: "È questo prodotto", callbackData: "i:c:match-33cl" },
+      { text: "Non è questo prodotto", callbackData: "i:r:match-33cl" },
+      { text: "Ignora", callbackData: "i:i:match-33cl" },
+    ]]);
+  });
+
+  it("renders promotion totals, quantities, unit prices, conditions, validity, and plain titles", () => {
     const drafts = renderDigest(
       [
         item({
@@ -76,6 +109,7 @@ describe("renderDigest", () => {
           validFrom: "2026-12-10",
           validTo: "2026-12-16",
           targetMet: true,
+          eligibleStoreCount: 1,
         }),
       ],
       "2026-12-10",
@@ -84,13 +118,33 @@ describe("renderDigest", () => {
 
     const text = drafts[0]?.text ?? "";
     expect(text).toContain(
-      '<a href="https://example.invalid/offerta-sintetica">Prodotto sintetico 500 g</a> — <b>Totale: 6,00 €</b> 🎯',
+      "Prodotto sintetico 500 g — <b>Totale: 6,00 €</b> 🎯",
     );
+    expect(text).not.toContain("<a href=");
+    expect(text).not.toContain("offerta-sintetica");
     expect(text).toContain("1,2346 EUR/kg");
     expect(text).toContain("Quantità: paghi 2, ricevi 3");
+    expect(text).toContain("Negozi idonei: 1");
     expect(text).toContain("Condizione: Tessera fedeltà sintetica");
     expect(text).toContain("Condizione: Spesa minima 20 €");
     expect(text).toContain("Validità: 2026-12-10 – 2026-12-16");
+  });
+
+  it("prints eligible shop names when supplied and escapes them", () => {
+    const drafts = renderDigest(
+      [
+        item({
+          eligibleStoreCount: 2,
+          eligibleStoreNames: ["Negozio <Centro>", "Negozio Nord (BG)"],
+        }),
+      ],
+      "2026-12-10",
+      [],
+    );
+
+    expect(drafts[0]?.text).toContain(
+      "Negozi idonei: 2 — Negozio &lt;Centro&gt;, Negozio Nord (BG)",
+    );
   });
 
   it("adds the purchased callback only to one-time direct offers", () => {
@@ -125,21 +179,20 @@ describe("renderDigest", () => {
       [],
     );
 
-    expect(drafts[0]?.inlineKeyboard).toEqual([
-      [
-        { text: "È questo prodotto", callbackData: "i:c:match-verification" },
-        { text: "Non è questo prodotto", callbackData: "i:r:match-verification" },
-        { text: "Ignora", callbackData: "i:i:match-verification" },
-      ],
-      [
-        { text: "Accetta", callbackData: "p:k:match-alternative" },
-        { text: "Rifiuta", callbackData: "p:r:match-alternative" },
-      ],
-      [
-        { text: "Accetta", callbackData: "p:k:match-promoted" },
-        { text: "Rifiuta", callbackData: "p:r:match-promoted" },
-      ],
-    ]);
+    expect(drafts).toHaveLength(3);
+    expect(drafts[0]?.inlineKeyboard).toEqual([[
+      { text: "È questo prodotto", callbackData: "i:c:match-verification" },
+      { text: "Non è questo prodotto", callbackData: "i:r:match-verification" },
+      { text: "Ignora", callbackData: "i:i:match-verification" },
+    ]]);
+    expect(drafts[1]?.inlineKeyboard).toEqual([[
+      { text: "Accetta", callbackData: "p:k:match-alternative" },
+      { text: "Rifiuta", callbackData: "p:r:match-alternative" },
+    ]]);
+    expect(drafts[2]?.inlineKeyboard).toEqual([[
+      { text: "Accetta", callbackData: "p:k:match-promoted" },
+      { text: "Rifiuta", callbackData: "p:r:match-promoted" },
+    ]]);
   });
 
   it("escapes titles, links, conditions, dates, and coverage warnings", () => {
@@ -162,9 +215,7 @@ describe("renderDigest", () => {
     expect(text).toContain(
       "⚠️ Copertura fonti: Fonte &lt;A&gt; &amp; &quot;B&quot;; Seconda fonte &amp; controllo",
     );
-    expect(text).toContain(
-      'href="https://example.invalid/?a=1&amp;b=&quot;&lt;test&gt;&quot;"',
-    );
+    expect(text).not.toContain("<a href=");
     expect(text).toContain("&lt;Prodotto &amp; &quot;sintetico&quot;&gt;");
     expect(text).toContain(
       "Condizione: Condizione &lt;speciale&gt; &amp; &quot;demo&quot;",

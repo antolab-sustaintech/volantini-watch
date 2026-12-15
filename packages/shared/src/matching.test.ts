@@ -263,6 +263,53 @@ describe("exact identity and structured direct matching", () => {
       productId: alternativeProduct.id,
     });
   });
+
+  it("returns unresolved generic offers directly by normalized category phrase", () => {
+    const chipsWatch = genericWatch({
+      category: "Patatine",
+      facets: {},
+      discoveryPolicy: "open",
+    });
+    const mismatched = matchWatchOffers(
+      input({
+        watch: chipsWatch,
+        aliases: [{
+          id: "alias-1",
+          productId: null,
+          rawTitle: "PATATINE classiche 500 g",
+        }],
+        offers: [offer({ unitPrice: { value: 4, unit: "eur_per_kg" } })],
+      }),
+    );
+    expect(mismatched).toHaveLength(1);
+    expect(mismatched[0]).toMatchObject({
+      basis: "generic",
+      outcome: "direct",
+      productId: null,
+      comparisonUnit: null,
+    });
+
+    expect(matchWatchOffers(input({
+      watch: chipsWatch,
+      aliases: [{
+        id: "alias-1",
+        productId: null,
+        rawTitle: "Patate surgelate 1 kg",
+      }],
+    }))).toEqual([]);
+
+    expect(matchWatchOffers(input({
+      watch: genericWatch({
+        category: "Patatine",
+        facets: { wholemeal: false },
+      }),
+      aliases: [{
+        id: "alias-1",
+        productId: null,
+        rawTitle: "Patatine classiche 500 g",
+      }],
+    }))).toEqual([]);
+  });
 });
 
 describe("preferences, discovery, and alternatives", () => {

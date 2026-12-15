@@ -124,7 +124,7 @@ The M2 owner-only bot is the complete first end-to-end interface:
 
 - Onboarding and account CAP/radius/chain exclusions
 - Structured exact/brand/generic creation, recurrence, targets, channel/location/discovery settings, and list/pause/resume/delete
-- Daily digest, all-current-offer views, and source-page links
+- Daily digest and all-current-offer views; verified product-level links are tracked separately and publication URLs are not shown as misleading offer links
 - Separate Keep/Reject, identity-verification, purchase, privacy, and confirmed-profile-deletion actions
 
 Commands and webhook setup are in `docs/bot.md`; operational safeguards are in `docs/telegram-security.md`. Non-owner/private-chat violations are ignored silently without writes, incoming update payloads are not retained, and outbound responses are persisted for retry replay. Webhook registration permits only messages and callback queries.
@@ -137,7 +137,7 @@ Uploaded photos are downscaled and stripped client-side, then validated/sanitize
 
 No uploaded photo is persisted by the application. Only confirmed structured fields are saved.
 
-Flyer PDFs/images are fetched for extraction but never persisted or committed. Notifications link to the original source/page. PDF crop storage, Telegram image uploads, and reverse-image search are out of scope.
+Flyer PDFs/images are fetched for extraction but never persisted or committed. Publication source URLs are stored with offers, but user-facing messages do not hyperlink them because a publication URL is not a product-specific link. Linking to verified individual product pages requires a separate adapter improvement. PDF crop storage, Telegram image uploads, and reverse-image search are out of scope.
 
 ## Security and privacy
 

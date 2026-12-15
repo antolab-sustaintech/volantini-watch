@@ -56,12 +56,12 @@ Other operations:
 - `/offers <watch-uuid>` lists current matched offers, including those hidden by generic digest aggregation.
 - `/candidates` lists the owner's current unresolved exact-watch candidates with the same confirmation buttons as the digest.
 
-Exact watches create or reuse a canonical structured product. Source descriptions still start unresolved: matching text can create a **Da verificare** candidate but never a direct exact match. Confirming the callback associates the alias with the product. Brand and generic watches directly match only products with confirmed structured catalogue identities. Generic watches default to `open`; exact and brand watches default to `curated`. Identity and preference callbacks for paused watches or expired offers are rejected as stale.
+Exact watches create or reuse a canonical structured product. Source descriptions still start unresolved: matching text can create a **Da verificare** candidate but never a direct exact match. Confirming the callback associates the alias with the product. Brand watches directly match only products with confirmed structured catalogue identities. Generic watches return broader discovery directly: confirmed products match by structured category, while unresolved descriptions also match when their normalized title contains the generic category phrase and no facet filter is required. Generic watches default to `open`; exact and brand watches default to `curated`. Identity and preference callbacks for paused watches or expired offers are rejected as stale.
 
 Digest callbacks separate identity verification from personal Keep/Reject decisions. `Acquistato` closes an active one-time watch. Recurring watches remain active.
 
 ## Digest behavior
 
-There is one logical digest per owner per Europe/Rome calendar day, split into multiple Telegram messages only when length requires it. Exact and brand-watch offers are individual; generic offers show the best current offer per comparable brand/unit group. Conditions, computed unit prices, and original source links are explicit.
+There is one logical digest per owner per Europe/Rome calendar day, split into multiple Telegram messages when length requires it and whenever an offer has action buttons. Each actionable offer gets its own message so its confirmation, preference, or purchase buttons belong only to that item. Exact and brand-watch offers are individual; generic offers show the best current offer per comparable brand/unit group. Conditions, computed unit prices, and eligible shop names are explicit. Offer titles are not hyperlinked until a verified per-offer product URL exists; the publication URL remains stored as a source reference.
 
 An ordinary rerun does not repeat alerts. New alerts arriving after a sent digest remain queued for the next Rome day. Pending deliveries are retried before they can be lost; a crash immediately after Telegram accepts a message can cause a rare duplicate.

@@ -200,7 +200,6 @@ export async function handleOwnerMessage(
         return [
           `<b>${index + 1}. ${escapeTelegramHtml(title)}</b>`,
           escapeTelegramHtml(it.candidateWatch(identity)),
-          `<a href="${escapeTelegramHtml(candidate.sourceUrl)}">${it.candidateSource}</a>`,
           it.candidatePrice((cents / 100).toFixed(2).replace(".", ",")),
           it.candidateValidity(candidate.validFrom, candidate.validTo),
         ].join("\n");
@@ -232,7 +231,7 @@ export async function handleOwnerMessage(
                 ? it.offerUnitUnavailable
                 : `${offer.effectiveUnitPrice.toFixed(4)} ${offer.unitPriceUnit}`;
               const conditions = offer.conditions.length > 0 ? ` — ${offer.conditions.join("; ").slice(0, 240)}` : "";
-              return `• [${offer.outcome}] <a href="${escapeTelegramHtml(offer.sourceUrl)}">${escapeTelegramHtml(offer.rawTitle.slice(0, 300))}</a> — ${(offer.totalPriceCents / 100).toFixed(2)} €; ${unit}${escapeTelegramHtml(conditions)}`;
+              return `• [${offer.outcome}] ${escapeTelegramHtml(offer.rawTitle.slice(0, 300))} — ${(offer.totalPriceCents / 100).toFixed(2)} €; ${unit}${escapeTelegramHtml(conditions)}`;
             }).join("\n"),
       };
     }
