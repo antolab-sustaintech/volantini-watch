@@ -482,8 +482,17 @@ export interface MatchingSummary {
   alerts: number;
 }
 
+async function withMatchingTransaction<T>(
+  sql: QuerySql,
+  work: (transaction: TransactionSql) => Promise<T>,
+): Promise<T> {
+  const root = sql as Sql;
+  if (typeof root.begin === "function") return root.begin(work);
+  return work(sql as TransactionSql);
+}
+
 export async function matchOwnerWatches(
-  sql: Sql,
+  sql: QuerySql,
   userId: string,
   asOf: string,
 ): Promise<MatchingSummary> {
@@ -532,7 +541,7 @@ export async function matchOwnerWatches(
       : displayResults;
     const alertOfferIds = new Set(alertRepresentatives.map((result) => result.offerId));
     matchCount += results.length;
-    alertCount += await sql.begin(async (transaction) => {
+    alertCount += await withMatchingTransaction(sql, async (transaction) => {
       await transaction`select pg_advisory_xact_lock(hashtext(${watch.id}))`;
       await transaction`
         update watch_matches set is_current = false where user_id = ${userId} and watch_id = ${watch.id}

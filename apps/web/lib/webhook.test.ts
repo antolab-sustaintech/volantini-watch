@@ -106,4 +106,63 @@ describeDatabase("Telegram webhook processing", () => {
     const watches = await sql`select id from watch_items`;
     expect(watches).toHaveLength(1);
   });
+
+  it("refreshes matches from stored offers when /offers is requested", async () => {
+    await processTelegramUpdate(sql, messageUpdate(8, 1001, "/start"), "1001");
+    const sourceId = "webhook-generic-source";
+    await sql`
+      insert into sources (id, terms_status) values (${sourceId}, 'terms_not_found')
+      on conflict (id) do nothing
+    `;
+    const [store] = await sql<{ id: string }[]>`
+      insert into stores (source_id, external_id, name, lat, lon)
+      values (${sourceId}, 'WEBHOOK-STORE', 'Synthetic webhook store', 45, 9)
+      returning id
+    `;
+    const [publication] = await sql<{ id: string }[]>`
+      insert into publications (source_id, store_id, external_id, title, source_url)
+      values (
+        ${sourceId}, ${store!.id}, 'WEBHOOK-PUB', 'Synthetic publication',
+        'https://example.invalid/webhook-publication'
+      ) returning id
+    `;
+    const [alias] = await sql<{ id: string }[]>`
+      insert into product_aliases (source_id, product_code, raw_title)
+      values (${sourceId}, 'WEBHOOK-ITEM', 'Synthetic stored category offer 500 g')
+      returning id
+    `;
+    const [offer] = await sql<{ id: string }[]>`
+      insert into offers (
+        publication_id, product_alias_id, source_offer_id, product_code, raw_title,
+        base_price_cents, effective_total_price_cents, offer_key, valid_from, valid_to
+      ) values (
+        ${publication!.id}, ${alias!.id}, 'WEBHOOK-OFFER', 'WEBHOOK-ITEM',
+        'Synthetic stored category offer 500 g', 199, 199, 'webhook-offer-key',
+        '2020-01-01', '2099-12-31'
+      ) returning id
+    `;
+    await sql`
+      insert into offer_stores (offer_id, store_id) values (${offer!.id}, ${store!.id})
+    `;
+
+    const created = await processTelegramUpdate(
+      sql,
+      messageUpdate(50, 1001, "/watch generic Synthetic stored category | eur_per_kg --location anywhere"),
+      "1001",
+    );
+    expect(created.message?.text).toContain(italian.watchCreated);
+    const [watch] = await sql<{ id: string }[]>`
+      select id from watch_items where category_key = 'synthetic stored category' limit 1
+    `;
+    expect(watch).toBeDefined();
+
+    const offers = await processTelegramUpdate(
+      sql,
+      messageUpdate(51, 1001, `/offers ${watch!.id}`),
+      "1001",
+    );
+    expect(offers.message?.text).toContain("Synthetic stored category offer 500 g");
+    expect(offers.message?.text).toContain("[direct]");
+    expect(offers.message?.text).not.toContain("<a href=");
+  });
 });

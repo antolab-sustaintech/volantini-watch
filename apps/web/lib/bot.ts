@@ -4,6 +4,7 @@ type QuerySql = Sql | TransactionSql;
 import {
   escapeTelegramHtml,
   it,
+  romeCalendarDate,
   watchCommandHelp,
   type TelegramCallbackQuery,
   type TelegramInlineKeyboard,
@@ -24,6 +25,7 @@ import {
   listWatches,
   markWatchPurchased,
   matchForCallback,
+  matchOwnerWatches,
   profileByTelegramId,
   requestProfileDeletion,
   setChainExclusion,
@@ -222,6 +224,9 @@ export async function handleOwnerMessage(
       const watchId = message.text.slice(command.length).trim();
       const watch = await getWatch(sql, profile.id, watchId);
       if (!watch) return { text: it.watchNotFound };
+      // Re-evaluate stored public offers against the current watch settings
+      // instead of waiting for the next source-fetch scan.
+      await matchOwnerWatches(sql, profile.id, romeCalendarDate());
       const offers = await listOffersForWatch(sql, profile.id, watchId);
       return {
         text: offers.length === 0

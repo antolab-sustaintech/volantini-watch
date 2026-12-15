@@ -53,7 +53,7 @@ Other operations:
 - `/watch set <watch-uuid> [options]` updates settings.
 - `/watch delete <watch-uuid>` deletes one watch and its private state.
 - `/watch exclude <watch-uuid> <source-id>` and `/watch include <watch-uuid> <source-id>` manage per-watch chain exclusions.
-- `/offers <watch-uuid>` lists current matched offers, including those hidden by generic digest aggregation.
+- `/offers <watch-uuid>` re-runs matching against already stored public offers, then lists current matches including those hidden by generic digest aggregation. Creating or editing a watch no longer requires waiting for a new source-fetch scan before checking its stored-offer matches.
 - `/candidates` lists the owner's current unresolved exact-watch candidates with the same confirmation buttons as the digest.
 
 Exact watches create or reuse a canonical structured product. Source descriptions still start unresolved: matching text can create a **Da verificare** candidate but never a direct exact match. Confirming the callback associates the alias with the product. Brand watches directly match only products with confirmed structured catalogue identities. Generic watches return broader discovery directly: confirmed products match by structured category, while unresolved descriptions also match when their normalized title contains the generic category phrase and no facet filter is required. Generic watches default to `open`; exact and brand watches default to `curated`. Identity and preference callbacks for paused watches or expired offers are rejected as stale.
