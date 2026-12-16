@@ -23,6 +23,13 @@ describe("operationalScanSummary", () => {
       messagesSent: 1,
       messagesPending: 0,
       unchangedPublications: 8,
+      timings: {
+        sourceFetchMs: 1200,
+        offerMappingMs: 12,
+        offerPersistenceMs: 80,
+        matchingMs: 45,
+        deliveryMs: 300,
+      },
       health: "partial",
       fatalReasons: ["Owner profile not found; run /start in the configured Telegram bot"],
       errors: ["Sensitive source title and diagnostic detail"],
@@ -50,6 +57,13 @@ describe("operationalScanSummary", () => {
       digestCreated: true,
       messagesSent: 1,
       messagesPending: 0,
+      timings: {
+        sourceFetchMs: 1200,
+        offerMappingMs: 12,
+        offerPersistenceMs: 80,
+        matchingMs: 45,
+        deliveryMs: 300,
+      },
     });
     const serialized = JSON.stringify(summary);
     expect(serialized).not.toContain("Sensitive");

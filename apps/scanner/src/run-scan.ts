@@ -12,11 +12,11 @@ import {
   ensureSource,
   finishSourceCheck,
   markPublicationContentVerified,
+  persistChangedPublication,
   readPublicationContent,
   readSourceConfig,
-  recordOffer,
+  recordOffers,
   recordPublicationRun,
-  savePublicationContent,
   startSourceCheck,
   touchPublicationOffers,
   upsertPublication,
@@ -51,6 +51,14 @@ export interface ScanOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+export interface ScanTimings {
+  sourceFetchMs: number;
+  offerMappingMs: number;
+  offerPersistenceMs: number;
+  matchingMs: number;
+  deliveryMs: number;
+}
+
 export interface ScanSummary {
   source: string;
   mode: "fixture-dry-run" | "live-dry-run" | "live-persist";
@@ -71,6 +79,7 @@ export interface ScanSummary {
   messagesSent: number;
   messagesPending: number;
   unchangedPublications: number;
+  timings: ScanTimings;
   health: ScanHealth;
   fatalReasons: string[];
   errors: string[];
@@ -85,6 +94,13 @@ interface PublicationOutcome {
   ignored: number;
   errors: string[];
   unchanged: boolean;
+  sourceFetchMs: number;
+  offerMappingMs: number;
+  offerPersistenceMs: number;
+}
+
+function elapsedMs(startedAt: number): number {
+  return Math.max(0, Math.round(performance.now() - startedAt));
 }
 
 function errorMessage(error: unknown): string {
@@ -155,6 +171,13 @@ async function runFixture(productFilter: string | null): Promise<ScanSummary> {
     messagesSent: 0,
     messagesPending: 0,
     unchangedPublications: 0,
+    timings: {
+      sourceFetchMs: 0,
+      offerMappingMs: 0,
+      offerPersistenceMs: 0,
+      matchingMs: 0,
+      deliveryMs: 0,
+    },
     health: scanHealth({ fatalReasons: [], errors: [], rejected: page.invalidItems.length }),
     fatalReasons: [],
     errors: [],
@@ -171,6 +194,8 @@ async function processPublication(
   sql: Sql | null,
   checkId: string | null,
 ): Promise<PublicationOutcome> {
+  let sourceFetchMs = 0;
+  let offerPersistenceMs = 0;
   const publicationId = sql
     ? await upsertPublication(sql, {
         sourceId: pilotSourceId,
@@ -204,6 +229,7 @@ async function processPublication(
   await adapter.assertPublicPathAllowed(endpoint);
   let snapshot: PublicationSnapshot;
   if (sql) {
+    const fetchStartedAt = performance.now();
     const existing = await readPublicationContent(sql, publicationId);
     const fetched = await fetchPublicationContent(
       ({ page, etag, lastModified }) =>
@@ -220,7 +246,9 @@ async function processPublication(
       PILOT_PARSER_VERSION,
       100,
     );
+    sourceFetchMs += elapsedMs(fetchStartedAt);
     if (fetched.unchanged) {
+      const persistStartedAt = performance.now();
       await touchPublicationOffers(sql, publicationId);
       await markPublicationContentVerified(sql, publicationId);
       const errors = fetched.content.rejectedCount > 0
@@ -237,6 +265,7 @@ async function processPublication(
           errorSummary: errors[0] ?? null,
         });
       }
+      offerPersistenceMs += elapsedMs(persistStartedAt);
       return {
         offers: [],
         inserted: 0,
@@ -245,16 +274,21 @@ async function processPublication(
         ignored: fetched.content.ignoredCount,
         errors,
         unchanged: true,
+        sourceFetchMs,
+        offerMappingMs: 0,
+        offerPersistenceMs,
       };
     }
     snapshot = fetched.snapshot;
   } else {
+    const fetchStartedAt = performance.now();
     const result = await adapter.getPublicationOffers({
       abbrev: storeAbbrev,
       codPromo: publication.codPromo,
       rows: settings.pageSize,
       maxPages: 100,
     });
+    sourceFetchMs += elapsedMs(fetchStartedAt);
     snapshot = {
       itemFound: result.itemFound,
       items: result.items,
@@ -271,6 +305,7 @@ async function processPublication(
     const path = issue?.path.join(".") || "item";
     return `Invalid item on page ${invalid.page + 1}, index ${invalid.index + 1}: ${path}: ${issue?.message ?? "validation failed"}`;
   });
+  const mappingStartedAt = performance.now();
   for (const item of snapshot.items) {
     try {
       offers.push(
@@ -286,30 +321,62 @@ async function processPublication(
       errors.push(`Offer ${item.code}: ${errorMessage(error)}`);
     }
   }
+  const offerMappingMs = elapsedMs(mappingStartedAt);
   const rejected = errors.length;
   let inserted = 0;
   let seen = 0;
   if (sql) {
-    for (const offer of offers) {
-      const outcome = await recordOffer(sql, offer);
-      if (outcome === "inserted") inserted += 1;
-      else seen += 1;
-    }
-  }
-  if (sql && checkId) {
-    await recordPublicationRun(sql, {
-      checkId,
+    const persistStartedAt = performance.now();
+    const content = storedContentFromSnapshot(
       publicationId,
-      status: rejected > 0 ? "partial" : "ok",
-      pagesRead: snapshot.pageCount,
-      itemCount: snapshot.itemFound,
-      rejectedCount: rejected,
-      errorSummary: errors.length > 0 ? errors.slice(0, 20).join("\n") : null,
-    });
-    await savePublicationContent(
-      sql,
-      storedContentFromSnapshot(publicationId, snapshot, offers.length, rejected, PILOT_PARSER_VERSION),
+      snapshot,
+      offers.length,
+      rejected,
+      PILOT_PARSER_VERSION,
     );
+    const status = rejected > 0 ? "partial" : "ok";
+    if (checkId) {
+      try {
+        const persisted = await persistChangedPublication(sql, {
+          publicationId,
+          offers,
+          run: {
+            checkId,
+            publicationId,
+            status,
+            pagesRead: snapshot.pageCount,
+            itemCount: snapshot.itemFound,
+            rejectedCount: rejected,
+            errorSummary: errors.length > 0 ? errors.slice(0, 20).join("\n") : null,
+          },
+          content,
+        });
+        inserted = persisted.inserted;
+        seen = persisted.seen;
+      } catch (error) {
+        try {
+          await recordPublicationRun(sql, {
+            checkId,
+            publicationId,
+            status: "failed",
+            pagesRead: snapshot.pageCount,
+            itemCount: snapshot.itemFound,
+            rejectedCount: rejected,
+            errorSummary: errors.length > 0
+              ? errors.slice(0, 20).join("\n")
+              : errorMessage(error),
+          });
+        } catch {
+          // Preserve the persistence failure; the run remains marked "running".
+        }
+        throw error;
+      }
+    } else {
+      const persisted = await recordOffers(sql, offers);
+      inserted = persisted.inserted;
+      seen = persisted.seen;
+    }
+    offerPersistenceMs += elapsedMs(persistStartedAt);
   }
   return {
     offers,
@@ -319,6 +386,9 @@ async function processPublication(
     ignored: snapshot.ignoredItemCount,
     errors,
     unchanged: false,
+    sourceFetchMs,
+    offerMappingMs,
+    offerPersistenceMs,
   };
 }
 
@@ -413,6 +483,11 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
   let digestCreated = false;
   let messagesSent = 0;
   let messagesPending = 0;
+  let sourceFetchMs = 0;
+  let offerMappingMs = 0;
+  let offerPersistenceMs = 0;
+  let matchingMs = 0;
+  let deliveryMs = 0;
   const allOffers: OfferRecord[] = [];
 
   try {
@@ -504,6 +579,9 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
             seen += outcome.seen;
             rejected += outcome.rejected;
             ignored += outcome.ignored;
+            sourceFetchMs += outcome.sourceFetchMs;
+            offerMappingMs += outcome.offerMappingMs;
+            offerPersistenceMs += outcome.offerPersistenceMs;
             errors.push(...outcome.errors);
           } catch (error) {
             errors.push(`Publication ${publication.codPromo} at ${store.abbrev}: ${errorMessage(error)}`);
@@ -541,6 +619,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
         // A failed collection must not turn older offers into fresh alerts.
         // Pending deliveries are still retried below.
         if (!collectionFailed) {
+          const matchingStartedAt = performance.now();
           try {
             const digestDate = romeCalendarDate();
             const matching = await matchOwnerWatches(sql, owner.id, digestDate);
@@ -555,14 +634,19 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
             digestCreated = digest.created;
           } catch {
             recordFailure("Matching/digest stage failed; pending deliveries were retained");
+          } finally {
+            matchingMs += elapsedMs(matchingStartedAt);
           }
         }
+        const deliveryStartedAt = performance.now();
         try {
           const delivery = await retryOwnerDeliveries(sql, options.env);
           messagesSent = delivery?.sent ?? 0;
           messagesPending = delivery?.pending ?? 0;
         } catch {
           recordFailure("Telegram delivery retry failed; pending deliveries were retained");
+        } finally {
+          deliveryMs += elapsedMs(deliveryStartedAt);
         }
       }
     }
@@ -586,6 +670,13 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       messagesSent,
       messagesPending,
       unchangedPublications,
+      timings: {
+        sourceFetchMs,
+        offerMappingMs,
+        offerPersistenceMs,
+        matchingMs,
+        deliveryMs,
+      },
       health: scanHealth({ fatalReasons, errors, rejected }),
       fatalReasons,
       errors,

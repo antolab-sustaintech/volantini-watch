@@ -1,4 +1,5 @@
 import type { ScanHealth } from "./scan-health.js";
+import type { ScanTimings } from "./run-scan.js";
 
 interface SummaryForOperations {
   source: string;
@@ -18,6 +19,7 @@ interface SummaryForOperations {
   messagesSent: number;
   messagesPending: number;
   unchangedPublications: number;
+  timings: ScanTimings;
   health: ScanHealth;
   fatalReasons: readonly string[];
   errors: readonly string[];
@@ -38,6 +40,7 @@ export interface OperationalScanSummary {
   ignored: number;
   unitPriced: number;
   unchangedPublications: number;
+  timings: ScanTimings;
   watches: number;
   matches: number;
   alerts: number;
@@ -72,5 +75,6 @@ export function operationalScanSummary(summary: SummaryForOperations): Operation
     digestCreated: summary.digestCreated,
     messagesSent: summary.messagesSent,
     messagesPending: summary.messagesPending,
+    timings: { ...summary.timings },
   };
 }

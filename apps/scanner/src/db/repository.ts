@@ -1,10 +1,13 @@
-import type { Sql } from "postgres";
-import { titleVariantOfferKey } from "@volantini-watch/shared";
+import type { Sql, TransactionSql } from "postgres";
 import type { SourceBootstrap } from "../config.js";
 import type {
   StoredContentPage,
   StoredPublicationContent,
 } from "../publication-content.js";
+import { planOfferBatch, type ExistingOfferVersion } from "./offer-batch.js";
+
+type QuerySql = Sql | TransactionSql;
+const BATCH_SIZE = 500;
 
 export interface StoreRecord {
   sourceId: string;
@@ -55,6 +58,31 @@ export interface OfferRecord {
   validFrom: string | null;
   validTo: string | null;
   offerKey: string;
+}
+
+export interface PublicationRunRecord {
+  checkId: string;
+  publicationId: string;
+  status: "running" | "ok" | "partial" | "failed";
+  pagesRead: number;
+  itemCount: number;
+  rejectedCount: number;
+  errorSummary: string | null;
+}
+
+export interface ChangedPublicationPersistence {
+  publicationId: string;
+  offers: OfferRecord[];
+  run: PublicationRunRecord;
+  content: Omit<StoredPublicationContent, "verifiedAt">;
+}
+
+function sqlChunks<T>(items: readonly T[], size: number = BATCH_SIZE): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+  return chunks;
 }
 
 export async function ensureSource(sql: Sql, sourceId: string): Promise<void> {
@@ -196,43 +224,57 @@ export async function readPublicationContent(
   };
 }
 
+async function savePublicationContentInTransaction(
+  transaction: QuerySql,
+  input: Omit<StoredPublicationContent, "verifiedAt">,
+): Promise<void> {
+  await transaction`
+    insert into publication_contents (
+      publication_id, parser_version, content_hash, item_found, accepted_count,
+      rejected_count, ignored_count, page_count
+    ) values (
+      ${input.publicationId}, ${input.parserVersion}, ${input.contentHash}, ${input.itemFound},
+      ${input.acceptedCount}, ${input.rejectedCount}, ${input.ignoredCount}, ${input.pageCount}
+    )
+    on conflict (publication_id) do update set
+      parser_version = excluded.parser_version,
+      content_hash = excluded.content_hash,
+      item_found = excluded.item_found,
+      accepted_count = excluded.accepted_count,
+      rejected_count = excluded.rejected_count,
+      ignored_count = excluded.ignored_count,
+      page_count = excluded.page_count,
+      verified_at = now(),
+      updated_at = now()
+  `;
+  await transaction`
+    delete from publication_content_pages where publication_id = ${input.publicationId}
+  `;
+  if (input.pages.length === 0) return;
+  const pages = input.pages.map((page, pageIndex) => ({
+    publication_id: input.publicationId,
+    page_index: pageIndex,
+    content_hash: page.contentHash,
+    etag: page.etag,
+    last_modified: page.lastModified,
+  }));
+  await transaction`
+    insert into publication_content_pages (
+      publication_id, page_index, content_hash, etag, last_modified
+    )
+    select publication_id, page_index, content_hash, etag, last_modified
+    from jsonb_to_recordset(${transaction.json(pages)}) as page(
+      publication_id uuid, page_index integer, content_hash text,
+      etag text, last_modified text
+    )
+  `;
+}
+
 export async function savePublicationContent(
   sql: Sql,
   input: Omit<StoredPublicationContent, "verifiedAt">,
 ): Promise<void> {
-  await sql.begin(async (transaction) => {
-    await transaction`
-      insert into publication_contents (
-        publication_id, parser_version, content_hash, item_found, accepted_count,
-        rejected_count, ignored_count, page_count
-      ) values (
-        ${input.publicationId}, ${input.parserVersion}, ${input.contentHash}, ${input.itemFound},
-        ${input.acceptedCount}, ${input.rejectedCount}, ${input.ignoredCount}, ${input.pageCount}
-      )
-      on conflict (publication_id) do update set
-        parser_version = excluded.parser_version,
-        content_hash = excluded.content_hash,
-        item_found = excluded.item_found,
-        accepted_count = excluded.accepted_count,
-        rejected_count = excluded.rejected_count,
-        ignored_count = excluded.ignored_count,
-        page_count = excluded.page_count,
-        verified_at = now(),
-        updated_at = now()
-    `;
-    await transaction`
-      delete from publication_content_pages where publication_id = ${input.publicationId}
-    `;
-    for (const [pageIndex, page] of input.pages.entries()) {
-      await transaction`
-        insert into publication_content_pages (
-          publication_id, page_index, content_hash, etag, last_modified
-        ) values (
-          ${input.publicationId}, ${pageIndex}, ${page.contentHash}, ${page.etag}, ${page.lastModified}
-        )
-      `;
-    }
-  });
+  await sql.begin((transaction) => savePublicationContentInTransaction(transaction, input));
 }
 
 export async function markPublicationContentVerified(
@@ -282,16 +324,8 @@ export async function finishSourceCheck(
 }
 
 export async function recordPublicationRun(
-  sql: Sql,
-  input: {
-    checkId: string;
-    publicationId: string;
-    status: "running" | "ok" | "partial" | "failed";
-    pagesRead: number;
-    itemCount: number;
-    rejectedCount: number;
-    errorSummary: string | null;
-  },
+  sql: QuerySql,
+  input: PublicationRunRecord,
 ): Promise<void> {
   await sql`
     insert into publication_runs (
@@ -309,72 +343,239 @@ export async function recordPublicationRun(
   `;
 }
 
-export async function recordOffer(sql: Sql, record: OfferRecord): Promise<"inserted" | "seen"> {
-  return sql.begin(async (transaction) => {
-    const [alias] = await transaction<{ id: string }[]>`
+function aliasKey(productCode: string, rawTitle: string): string {
+  return JSON.stringify([productCode, rawTitle]);
+}
+
+function assertOffersBelongToPublication(
+  publicationId: string,
+  offers: readonly OfferRecord[],
+): void {
+  if (offers.some((offer) => offer.publicationId !== publicationId)) {
+    throw new Error("All offers in a batch must belong to the target publication");
+  }
+}
+
+async function recordOffersInTransaction(
+  transaction: TransactionSql,
+  publicationId: string,
+  records: readonly OfferRecord[],
+): Promise<{ inserted: number; seen: number }> {
+  assertOffersBelongToPublication(publicationId, records);
+  if (records.length === 0) return { inserted: 0, seen: 0 };
+
+  const [publication] = await transaction<{ id: string; source_id: string }[]>`
+    select id, source_id from publications
+    where id = ${publicationId}
+    for update
+  `;
+  if (!publication) throw new Error("Publication not found for offer persistence");
+
+  const existingRows = await transaction<{
+    id: string;
+    offer_key: string;
+    raw_title: string;
+  }[]>`
+    select id, offer_key, raw_title from offers
+    where publication_id = ${publicationId}
+    order by offer_key
+    for update
+  `;
+  const existing: ExistingOfferVersion[] = existingRows.map((row) => ({
+    id: row.id,
+    offerKey: row.offer_key,
+    rawTitle: row.raw_title,
+  }));
+  const plan = planOfferBatch(records, existing);
+  const offerIdByKey = new Map(existing.map((offer) => [offer.offerKey, offer.id]));
+
+  const aliasRows = new Map<string, {
+    product_code: string;
+    raw_title: string;
+  }>();
+  for (const record of records) {
+    const key = aliasKey(record.productCode, record.rawTitle);
+    if (!aliasRows.has(key)) {
+      aliasRows.set(key, { product_code: record.productCode, raw_title: record.rawTitle });
+    }
+  }
+  const sortedAliases = [...aliasRows.entries()]
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .map(([, row]) => row);
+  const aliasIdByKey = new Map<string, string>();
+  for (const chunk of sqlChunks(sortedAliases)) {
+    const rows = await transaction<{ id: string; product_code: string; raw_title: string }[]>`
       insert into product_aliases (source_id, product_code, raw_title)
-      select source_id, ${record.productCode}, ${record.rawTitle}
-      from publications where id = ${record.publicationId}
+      select ${publication.source_id}, product_code, raw_title
+      from jsonb_to_recordset(${transaction.json(chunk)}) as alias(
+        product_code text, raw_title text
+      )
       on conflict (source_id, product_code, raw_title) do update set raw_title = excluded.raw_title
-      returning id
+      returning id, product_code, raw_title
     `;
-    if (!alias) throw new Error("Failed to resolve product alias");
-    const [base] = await transaction<{ id: string; raw_title: string }[]>`
-      select id, raw_title from offers
-      where publication_id = ${record.publicationId} and offer_key = ${record.offerKey}
-      for update
+    for (const row of rows) {
+      aliasIdByKey.set(aliasKey(row.product_code, row.raw_title), row.id);
+    }
+  }
+
+  for (const chunk of sqlChunks(plan.inserts)) {
+    const offerRows = chunk.map((planned) => {
+      const record = planned.record;
+      const aliasId = aliasIdByKey.get(aliasKey(record.productCode, record.rawTitle));
+      if (!aliasId) throw new Error("Failed to resolve product alias");
+      return {
+        publication_id: publicationId,
+        product_alias_id: aliasId,
+        source_offer_id: record.sourceOfferId,
+        product_code: record.productCode,
+        raw_title: record.rawTitle,
+        base_price_cents: record.basePriceCents,
+        promo_price_cents: record.promoPriceCents,
+        effective_total_price_cents: record.effectiveTotalPriceCents,
+        original_total_price_cents: record.originalTotalPriceCents,
+        effective_unit_price: record.effectiveUnitPrice,
+        unit_price_unit: record.unitPriceUnit,
+        quantity: record.quantity,
+        quantity_unit: record.quantityUnit,
+        pack_count: record.packCount,
+        total_base_quantity: record.totalBaseQuantity,
+        mechanic_code: record.mechanicCode,
+        paid_quantity: record.paidQuantity,
+        received_quantity: record.receivedQuantity,
+        is_organic: record.isOrganic,
+        is_wholemeal: record.isWholemeal,
+        conditions: record.conditions,
+        valid_from: record.validFrom,
+        valid_to: record.validTo,
+        offer_key: planned.effectiveOfferKey,
+        title_base_offer_key: planned.titleBaseOfferKey,
+      };
+    });
+    const rows = await transaction<{ id: string; offer_key: string }[]>`
+      insert into offers (
+        publication_id, product_alias_id, source_offer_id, product_code, raw_title,
+        base_price_cents, promo_price_cents, effective_total_price_cents,
+        original_total_price_cents, effective_unit_price, unit_price_unit,
+        quantity, quantity_unit, pack_count, total_base_quantity,
+        mechanic_code, paid_quantity, received_quantity, is_organic, is_wholemeal,
+        conditions, valid_from, valid_to, offer_key, title_base_offer_key
+      )
+      select
+        publication_id, product_alias_id, source_offer_id, product_code, raw_title,
+        base_price_cents, promo_price_cents, effective_total_price_cents,
+        original_total_price_cents, effective_unit_price, unit_price_unit,
+        quantity, quantity_unit, pack_count, total_base_quantity,
+        mechanic_code, paid_quantity, received_quantity, is_organic, is_wholemeal,
+        conditions, valid_from, valid_to, offer_key, title_base_offer_key
+      from jsonb_to_recordset(${transaction.json(offerRows)}) as offer(
+        publication_id uuid, product_alias_id uuid, source_offer_id text, product_code text,
+        raw_title text, base_price_cents integer, promo_price_cents integer,
+        effective_total_price_cents integer, original_total_price_cents integer,
+        effective_unit_price numeric, unit_price_unit text, quantity numeric,
+        quantity_unit text, pack_count integer, total_base_quantity numeric,
+        mechanic_code text, paid_quantity integer, received_quantity integer,
+        is_organic boolean, is_wholemeal boolean, conditions jsonb, valid_from date,
+        valid_to date, offer_key text, title_base_offer_key text
+      )
+      returning id, offer_key
     `;
-    const versionedOfferKey = base && base.raw_title !== record.rawTitle
-      ? titleVariantOfferKey(record.offerKey, record.rawTitle)
-      : record.offerKey;
-    let existingId = base?.id ?? null;
-    if (base && versionedOfferKey !== record.offerKey) {
-      const [version] = await transaction<{ id: string }[]>`
-        select id from offers
-        where publication_id = ${record.publicationId} and offer_key = ${versionedOfferKey}
-        for update
-      `;
-      existingId = version?.id ?? null;
+    for (const row of rows) {
+      if (offerIdByKey.has(row.offer_key)) {
+        throw new Error("Offer batch inserted an offer key twice");
+      }
+      offerIdByKey.set(row.offer_key, row.id);
     }
-    if (existingId) {
-      await transaction`update offers set last_seen = now() where id = ${existingId}`;
-    } else {
-      await transaction`
-        insert into offers (
-          publication_id, product_alias_id, source_offer_id, product_code, raw_title,
-          base_price_cents, promo_price_cents, effective_total_price_cents,
-          original_total_price_cents, effective_unit_price, unit_price_unit,
-          quantity, quantity_unit, pack_count, total_base_quantity,
-          mechanic_code, paid_quantity, received_quantity, is_organic, is_wholemeal,
-          conditions, valid_from, valid_to, offer_key, title_base_offer_key
-        ) values (
-          ${record.publicationId}, ${alias.id}, ${record.sourceOfferId}, ${record.productCode}, ${record.rawTitle},
-          ${record.basePriceCents}, ${record.promoPriceCents}, ${record.effectiveTotalPriceCents},
-          ${record.originalTotalPriceCents}, ${record.effectiveUnitPrice}, ${record.unitPriceUnit},
-          ${record.quantity}, ${record.quantityUnit}, ${record.packCount}, ${record.totalBaseQuantity},
-          ${record.mechanicCode}, ${record.paidQuantity}, ${record.receivedQuantity},
-          ${record.isOrganic}, ${record.isWholemeal}, ${transaction.json(record.conditions)},
-          ${record.validFrom}, ${record.validTo}, ${versionedOfferKey},
-          ${versionedOfferKey === record.offerKey ? null : record.offerKey}
-        )
-      `;
-    }
-    const [inserted] = await transaction<{ id: string }[]>`
-      select id from offers
-      where publication_id = ${record.publicationId} and offer_key = ${versionedOfferKey}
-    `;
-    if (!inserted) throw new Error("Failed to record offer");
-    if (base) {
-      await transaction`
-        update offers set is_superseded = (id <> ${inserted.id})
-        where publication_id = ${record.publicationId}
-          and (offer_key = ${record.offerKey} or title_base_offer_key = ${record.offerKey})
-      `;
-    }
+  }
+
+  for (const keyChunk of sqlChunks(plan.seenOfferKeys)) {
     await transaction`
-      insert into offer_stores (offer_id, store_id) values (${inserted.id}, ${record.storeId})
+      update offers set last_seen = now()
+      where publication_id = ${publicationId}
+        and offer_key in ${transaction(keyChunk)}
+    `;
+  }
+
+  if (plan.activeFamilies.length > 0) {
+    const familyRows = plan.activeFamilies.map((family) => ({
+      base_offer_key: family.baseOfferKey,
+      active_offer_key: family.activeOfferKey,
+    }));
+    for (const chunk of sqlChunks(familyRows)) {
+      await transaction`
+        update offers as offer
+        set is_superseded = (offer.offer_key <> active.active_offer_key)
+        from jsonb_to_recordset(${transaction.json(chunk)}) as active(
+          base_offer_key text, active_offer_key text
+        )
+        where offer.publication_id = ${publicationId}
+          and (
+            offer.offer_key = active.base_offer_key
+            or offer.title_base_offer_key = active.base_offer_key
+          )
+      `;
+    }
+  }
+
+  const scopeRows = new Map<string, { offer_id: string; store_id: string }>();
+  for (const selection of plan.scopeSelections) {
+    const offerId = offerIdByKey.get(selection.offerKey);
+    if (!offerId) throw new Error("Failed to resolve persisted offer for store scope");
+    const key = JSON.stringify([offerId, selection.storeId]);
+    if (!scopeRows.has(key)) {
+      scopeRows.set(key, { offer_id: offerId, store_id: selection.storeId });
+    }
+  }
+  for (const chunk of sqlChunks([...scopeRows.values()])) {
+    await transaction`
+      insert into offer_stores (offer_id, store_id)
+      select offer_id, store_id
+      from jsonb_to_recordset(${transaction.json(chunk)}) as scope(
+        offer_id uuid, store_id uuid
+      )
       on conflict do nothing
     `;
-    return existingId ? "seen" : "inserted";
+  }
+
+  let inserted = 0;
+  for (const outcome of plan.outcomes) {
+    if (outcome === "inserted") inserted += 1;
+  }
+  return { inserted, seen: plan.outcomes.length - inserted };
+}
+
+export async function recordOffers(
+  sql: Sql,
+  records: readonly OfferRecord[],
+): Promise<{ inserted: number; seen: number }> {
+  if (records.length === 0) return { inserted: 0, seen: 0 };
+  const publicationId = records[0]!.publicationId;
+  assertOffersBelongToPublication(publicationId, records);
+  return sql.begin((transaction) =>
+    recordOffersInTransaction(transaction, publicationId, records),
+  );
+}
+
+export async function recordOffer(sql: Sql, record: OfferRecord): Promise<"inserted" | "seen"> {
+  const result = await recordOffers(sql, [record]);
+  return result.inserted === 1 ? "inserted" : "seen";
+}
+
+export async function persistChangedPublication(
+  sql: Sql,
+  input: ChangedPublicationPersistence,
+): Promise<{ inserted: number; seen: number }> {
+  assertOffersBelongToPublication(input.publicationId, input.offers);
+  if (input.run.publicationId !== input.publicationId || input.content.publicationId !== input.publicationId) {
+    throw new Error("Publication run, content, and offers must target the same publication");
+  }
+  return sql.begin(async (transaction) => {
+    const persisted = await recordOffersInTransaction(
+      transaction,
+      input.publicationId,
+      input.offers,
+    );
+    await recordPublicationRun(transaction, input.run);
+    await savePublicationContentInTransaction(transaction, input.content);
+    return persisted;
   });
 }

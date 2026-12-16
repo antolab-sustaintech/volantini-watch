@@ -33,9 +33,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Publication content-identity cache using HTTP validators and content hashes; unchanged publications update observation and coverage state without remapping offers.
 - Scheduled scanner workflow with migrations, required-secret checks, concurrency control, timeout, and log-safe operational scan summaries that exclude offer samples, source titles, diagnostic filters, and raw errors.
 - Cross-store alert grouping for equivalent offers, with a new alert only when availability changes.
+- Log-safe scanner timing metrics for source fetching, offer mapping, persistence, matching, and Telegram delivery.
 
 ### Fixed
 
+- Changed-publication offer persistence now locks the publication and batches aliases, offers, observations, supersession, scopes, and content pages instead of opening one transaction per offer. The final publication run and content checkpoint commit atomically, failed batches roll back without replacing prior checkpoints, and concurrent writers serialize without duplicate rows; this removes the per-offer round-trip cost that caused scheduled scans to exceed the workflow timeout.
 - `pnpm db:migrate` builds workspace dependencies first, fixing fresh GitHub Actions checkouts where the database package had no `dist` output. Scheduled workflow actions were also updated off deprecated Node.js 20 runtimes.
 - Digest messages isolate every offer that has action buttons, so its callback keyboard appears only beneath that offer instead of being combined with unrelated offers.
 - Digest items show eligible shop names instead of only a store count.
@@ -66,3 +68,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Deployment: 255 tests pass with the test database enabled; typecheck, lint, and production build are clean.
 - Neon PostgreSQL (EU) schema applied through `0003_source_config.sql`: 24 tables, row-level security on all of them, 4,736 CAP centroids imported, pooled and direct connection strings verified over TLS.
 - Vercel production deployment verified in `fra1` with the pooled `DATABASE_URL`: homepage 200, unsigned webhook 401, signed webhook 200.
+- Scanner batch persistence: all 294 tests passed with PostgreSQL enabled, covering atomic rollback, concurrent writers, normalized title collisions, idempotent reruns, and a 501-offer chunk-boundary publication; typecheck and lint are clean.

@@ -1,12 +1,16 @@
+import { randomUUID } from "node:crypto";
 import postgres, { type Sql } from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { migrateDatabase } from "./migrate.js";
 import {
   ensureSource,
   markPublicationContentVerified,
+  persistChangedPublication,
   readPublicationContent,
   recordOffer,
+  recordOffers,
   savePublicationContent,
+  startSourceCheck,
   touchPublicationOffers,
   upsertPublication,
   upsertStore,
@@ -23,6 +27,24 @@ let offer: OfferRecord;
 function assertTestDatabase(url: string): void {
   const name = new URL(url).pathname.toLowerCase();
   if (!name.includes("test")) throw new Error("TEST_DATABASE_URL must identify a test database");
+}
+
+function publicationContent(
+  publication: string,
+  hash: string,
+  accepted = 1,
+) {
+  return {
+    publicationId: publication,
+    parserVersion: "parser-v1",
+    contentHash: hash,
+    itemFound: accepted,
+    acceptedCount: accepted,
+    rejectedCount: 0,
+    ignoredCount: 0,
+    pageCount: 1,
+    pages: [{ contentHash: `${hash}-page`, etag: `"${hash}"`, lastModified: null }],
+  };
 }
 
 describeDatabase("PostgreSQL repository idempotency", () => {
@@ -189,6 +211,246 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     await touchPublicationOffers(sql, publicationId);
     const after = await sql<{ last_seen: Date }[]>`select last_seen from offers`;
     expect(after[0]!.last_seen.getTime()).toBeGreaterThanOrEqual(before[0]!.last_seen.getTime());
+  });
+
+  it("persists a changed publication and completion checkpoint atomically", async () => {
+    const checkId = await startSourceCheck(sql, "pilot-chain");
+    const content = publicationContent(publicationId, "batch-hash");
+
+    expect(await persistChangedPublication(sql, {
+      publicationId,
+      offers: [offer, offer],
+      run: {
+        checkId,
+        publicationId,
+        status: "ok",
+        pagesRead: 1,
+        itemCount: 1,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content,
+    })).toEqual({ inserted: 1, seen: 1 });
+
+    const [offerCount] = await sql<{ count: number }[]>`select count(*)::int as count from offers`;
+    const [aliasCount] = await sql<{ count: number }[]>`select count(*)::int as count from product_aliases`;
+    const [scopeCount] = await sql<{ count: number }[]>`select count(*)::int as count from offer_stores`;
+    expect(offerCount?.count).toBe(1);
+    expect(aliasCount?.count).toBe(1);
+    expect(scopeCount?.count).toBe(1);
+    expect((await readPublicationContent(sql, publicationId))?.contentHash).toBe("batch-hash");
+    const [run] = await sql<{ status: string }[]>`
+      select status from publication_runs where check_id = ${checkId} and publication_id = ${publicationId}
+    `;
+    expect(run?.status).toBe("ok");
+
+    expect(await persistChangedPublication(sql, {
+      publicationId,
+      offers: [offer, offer],
+      run: {
+        checkId,
+        publicationId,
+        status: "ok",
+        pagesRead: 1,
+        itemCount: 1,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content,
+    })).toEqual({ inserted: 0, seen: 2 });
+    const [afterRerun] = await sql<{ count: number }[]>`select count(*)::int as count from offers`;
+    expect(afterRerun?.count).toBe(1);
+  });
+
+  it("keeps the first normalized title variant while retaining every alias", async () => {
+    await recordOffer(sql, offer);
+    const composed = { ...offer, rawTitle: "Synthetic pasta café 500 g" };
+    const decomposed = { ...offer, rawTitle: "Synthetic pasta cafe\u0301 500 g" };
+    const checkId = await startSourceCheck(sql, "pilot-chain");
+
+    expect(await persistChangedPublication(sql, {
+      publicationId,
+      offers: [composed, decomposed],
+      run: {
+        checkId,
+        publicationId,
+        status: "ok",
+        pagesRead: 1,
+        itemCount: 2,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content: publicationContent(publicationId, "title-collision", 2),
+    })).toEqual({ inserted: 1, seen: 1 });
+
+    const offers = await sql<{ raw_title: string; is_superseded: boolean; product_alias_id: string }[]>`
+      select raw_title, is_superseded, product_alias_id from offers order by raw_title
+    `;
+    expect(offers).toHaveLength(2);
+    expect(offers.find((row) => row.raw_title === offer.rawTitle)?.is_superseded).toBe(true);
+    const variant = offers.find((row) => row.raw_title === composed.rawTitle);
+    expect(variant?.is_superseded).toBe(false);
+    const aliases = await sql<{ id: string; raw_title: string }[]>`
+      select id, raw_title from product_aliases where product_code = ${offer.productCode}
+    `;
+    expect(aliases).toHaveLength(3);
+    expect(aliases.find((row) => row.raw_title === decomposed.rawTitle)).toBeDefined();
+    expect(variant?.product_alias_id).toBe(
+      aliases.find((row) => row.raw_title === composed.rawTitle)?.id,
+    );
+  });
+
+  it("can checkpoint a publication with zero accepted offers", async () => {
+    const checkId = await startSourceCheck(sql, "pilot-chain");
+    expect(await persistChangedPublication(sql, {
+      publicationId,
+      offers: [],
+      run: {
+        checkId,
+        publicationId,
+        status: "ok",
+        pagesRead: 1,
+        itemCount: 0,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content: publicationContent(publicationId, "empty-publication", 0),
+    })).toEqual({ inserted: 0, seen: 0 });
+    expect((await readPublicationContent(sql, publicationId))?.acceptedCount).toBe(0);
+    const [run] = await sql<{ status: string }[]>`
+      select status from publication_runs where check_id = ${checkId} and publication_id = ${publicationId}
+    `;
+    expect(run?.status).toBe("ok");
+  });
+
+  it("rolls back a failed publication batch and preserves the previous checkpoint", async () => {
+    const firstCheckId = await startSourceCheck(sql, "pilot-chain");
+    const firstContent = publicationContent(publicationId, "before-failure");
+    await persistChangedPublication(sql, {
+      publicationId,
+      offers: [offer],
+      run: {
+        checkId: firstCheckId,
+        publicationId,
+        status: "ok",
+        pagesRead: 1,
+        itemCount: 1,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content: firstContent,
+    });
+
+    const changed = { ...offer, rawTitle: "Synthetic rolled back title" };
+    await expect(persistChangedPublication(sql, {
+      publicationId,
+      offers: [changed],
+      run: {
+        checkId: randomUUID(),
+        publicationId,
+        status: "partial",
+        pagesRead: 1,
+        itemCount: 1,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content: publicationContent(publicationId, "after-failure"),
+    })).rejects.toThrow();
+
+    const rows = await sql<{ raw_title: string }[]>`select raw_title from offers`;
+    expect(rows).toEqual([{ raw_title: offer.rawTitle }]);
+    const [aliasCount] = await sql<{ count: number }[]>`select count(*)::int as count from product_aliases`;
+    const [scopeCount] = await sql<{ count: number }[]>`select count(*)::int as count from offer_stores`;
+    expect(aliasCount?.count).toBe(1);
+    expect(scopeCount?.count).toBe(1);
+    expect((await readPublicationContent(sql, publicationId))?.contentHash).toBe("before-failure");
+
+    await sql`delete from offer_stores`;
+    const retryCheckId = await startSourceCheck(sql, "pilot-chain");
+    const newOffer = {
+      ...offer,
+      sourceOfferId: "synthetic-offer-2",
+      productCode: "SYN0002",
+      rawTitle: "Synthetic other 500 g",
+      offerKey: "synthetic-offer-key-2",
+    };
+    expect(await persistChangedPublication(sql, {
+      publicationId,
+      offers: [offer, newOffer],
+      run: {
+        checkId: retryCheckId,
+        publicationId,
+        status: "ok",
+        pagesRead: 1,
+        itemCount: 2,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content: publicationContent(publicationId, "after-retry", 2),
+    })).toEqual({ inserted: 1, seen: 1 });
+    const [afterRetryScopeCount] = await sql<{ count: number }[]>`
+      select count(*)::int as count from offer_stores
+    `;
+    expect(afterRetryScopeCount?.count).toBe(2);
+    expect((await readPublicationContent(sql, publicationId))?.contentHash).toBe("after-retry");
+  });
+
+  it("serializes concurrent publication batches without duplicate rows", async () => {
+    const secondSql = postgres(testUrl!, { max: 1, prepare: false });
+    try {
+      const secondOffer = {
+        ...offer,
+        sourceOfferId: "synthetic-offer-2",
+        productCode: "SYN0002",
+        rawTitle: "Synthetic other 500 g",
+        offerKey: "synthetic-offer-key-2",
+      };
+      const [first, second] = await Promise.all([
+        recordOffers(sql, [offer, secondOffer]),
+        recordOffers(secondSql, [offer, secondOffer]),
+      ]);
+      expect(first.inserted + second.inserted).toBe(2);
+      expect(first.seen + second.seen).toBe(2);
+      const [offerCount] = await sql<{ count: number }[]>`select count(*)::int as count from offers`;
+      const [aliasCount] = await sql<{ count: number }[]>`select count(*)::int as count from product_aliases`;
+      const [scopeCount] = await sql<{ count: number }[]>`select count(*)::int as count from offer_stores`;
+      expect(offerCount?.count).toBe(2);
+      expect(aliasCount?.count).toBe(2);
+      expect(scopeCount?.count).toBe(2);
+    } finally {
+      await secondSql.end();
+    }
+  });
+
+  it("batches publications larger than the chunk boundary", async () => {
+    const checkId = await startSourceCheck(sql, "pilot-chain");
+    const offers = Array.from({ length: 501 }, (_, index) => ({
+      ...offer,
+      sourceOfferId: `offer-${index}`,
+      productCode: `SYN${index}`,
+      rawTitle: `Synthetic product ${index}`,
+      offerKey: `synthetic-offer-key-${index}`,
+    }));
+    expect(await persistChangedPublication(sql, {
+      publicationId,
+      offers,
+      run: {
+        checkId,
+        publicationId,
+        status: "ok",
+        pagesRead: 1,
+        itemCount: offers.length,
+        rejectedCount: 0,
+        errorSummary: null,
+      },
+      content: publicationContent(publicationId, "large-publication", offers.length),
+    })).toEqual({ inserted: 501, seen: 0 });
+    const [offerCount] = await sql<{ count: number }[]>`select count(*)::int as count from offers`;
+    const [aliasCount] = await sql<{ count: number }[]>`select count(*)::int as count from product_aliases`;
+    const [scopeCount] = await sql<{ count: number }[]>`select count(*)::int as count from offer_stores`;
+    expect(offerCount?.count).toBe(501);
+    expect(aliasCount?.count).toBe(501);
+    expect(scopeCount?.count).toBe(501);
   });
 
   it("enables RLS without creating public policies", async () => {

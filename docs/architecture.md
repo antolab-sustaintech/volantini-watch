@@ -86,10 +86,12 @@ Use minimal request rates, honest User-Agent identification, and conditional req
 5. Validate every external response and offer item with zod. Quarantine invalid items and record quality/completeness metrics.
 6. Normalize descriptions and quantities; calculate unit prices and promotion arithmetic in code.
 7. Resolve products and aliases. Exact identity requires evidence; unresolved candidates remain unresolved.
-8. Persist offers, explicit conditions, store/online scopes, and historical observations.
+8. Persist offers, explicit conditions, store/online scopes, and historical observations in a set-based transaction per changed publication; commit the final publication run and content checkpoint in that same transaction.
 9. Match active watches using structured criteria, channel, chain exclusions, location, price policy, and discovery decisions.
 10. Aggregate generic results for presentation and group one digest per user/day.
 11. Record delivery state and complete source checks with success/partial/failure status.
+
+Changed-publication persistence locks the publication row before reading existing offer families, preserves offer identity and title-version decisions in input order, then applies bounded multi-row writes for aliases, new offers, observations, supersession, and scopes. A failed persistence attempt rolls back its offers and completion checkpoint together; completed publications remain the crash-resume boundary. Unchanged revalidation still updates observation and coverage metadata without remapping offers.
 
 A multi-page flyer is one resumable extraction job, potentially involving several model calls. The LLM is never called once per user per watch item. Ambiguous classification work is cached/shared where it concerns public product facts.
 
