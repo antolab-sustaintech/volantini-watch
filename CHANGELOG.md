@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Changed-publication offer persistence now locks the publication and batches aliases, offers, observations, supersession, scopes, and content pages instead of opening one transaction per offer. The final publication run and content checkpoint commit atomically, failed batches roll back without replacing prior checkpoints, and concurrent writers serialize without duplicate rows; this removes the per-offer round-trip cost that caused scheduled scans to exceed the workflow timeout.
+- Publication source URLs are unique per store rather than globally, so store-specific publications that share a linked URL are collected instead of failing on the BER publication row.
+- Inconsistent source pagination now retries a complete publication snapshot with at most three attempts without checkpointing partial content; fetch and persistence failures record the publication run as failed while preserving prior coverage.
 - `pnpm db:migrate` builds workspace dependencies first, fixing fresh GitHub Actions checkouts where the database package had no `dist` output. Scheduled workflow actions were also updated off deprecated Node.js 20 runtimes.
 - Digest messages isolate every offer that has action buttons, so its callback keyboard appears only beneath that offer instead of being combined with unrelated offers.
 - Digest items show eligible shop names instead of only a store count.

@@ -8,6 +8,14 @@ import type {
 
 export const PILOT_PARSER_VERSION = "pilot-chain-structured-v1";
 const DEFAULT_MAX_PAGES = 100;
+const MAX_SNAPSHOT_ATTEMPTS = 3;
+
+class InconsistentPublicationSnapshotError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InconsistentPublicationSnapshotError";
+  }
+}
 
 export interface StoredContentPage {
   contentHash: string;
@@ -140,10 +148,14 @@ async function fetchAllPages(
     if (itemFound === null) {
       itemFound = result.page.itemFound;
     } else if (result.page.itemFound !== itemFound) {
-      throw new Error("Pilot Chain item_found changed during pagination");
+      throw new InconsistentPublicationSnapshotError(
+        "Pilot Chain item_found changed during pagination",
+      );
     }
     if (received < itemFound && result.page.rawItemCount === 0) {
-      throw new Error(`Pilot Chain returned an empty page after ${received}/${itemFound} items`);
+      throw new InconsistentPublicationSnapshotError(
+        `Pilot Chain returned an empty page after ${received}/${itemFound} items`,
+      );
     }
     received += result.page.rawItemCount;
     pages.push(result);
@@ -152,6 +164,28 @@ async function fetchAllPages(
   const snapshot = snapshotFromPages(pages, parserVersion);
   if (!snapshot) throw new Error("Pilot Chain pagination returned incomplete content");
   return snapshot;
+}
+
+async function fetchStablePages(
+  fetchPage: PageFetcher,
+  parserVersion: string,
+  maxPages: number,
+): Promise<PublicationSnapshot> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_SNAPSHOT_ATTEMPTS; attempt += 1) {
+    try {
+      return await fetchAllPages(fetchPage, parserVersion, maxPages);
+    } catch (error) {
+      lastError = error;
+      if (
+        !(error instanceof InconsistentPublicationSnapshotError)
+        || attempt === MAX_SNAPSHOT_ATTEMPTS
+      ) {
+        throw error;
+      }
+    }
+  }
+  throw lastError;
 }
 
 /**
@@ -194,7 +228,7 @@ export async function fetchPublicationContent(
   }
   return {
     unchanged: false,
-    snapshot: await fetchAllPages(fetchPage, parserVersion, maxPages),
+    snapshot: await fetchStablePages(fetchPage, parserVersion, maxPages),
   };
 }
 

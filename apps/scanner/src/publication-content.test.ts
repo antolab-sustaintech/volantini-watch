@@ -133,4 +133,57 @@ describe("publication content cache", () => {
     ]);
     if (!result.unchanged) expect(result.snapshot.pageCount).toBe(2);
   });
+
+  it("retries full pagination after item_found changes between pages", async () => {
+    const requests: number[] = [];
+    let completeAttempts = 0;
+    const result = await fetchPublicationContent(async (request) => {
+      requests.push(request.page);
+      if (request.page === 0) {
+        completeAttempts += 1;
+        return {
+          notModified: false,
+          page: page(items.length, items.slice(0, 2)),
+          contentHash: "attempt-first",
+          etag: null,
+          lastModified: null,
+        };
+      }
+      return {
+        notModified: false,
+        page: page(
+          completeAttempts === 1 ? items.length + 1 : items.length,
+          items.slice(2),
+        ),
+        contentHash: "attempt-second",
+        etag: null,
+        lastModified: null,
+      };
+    }, null, "parser-v1");
+
+    expect(result.unchanged).toBe(false);
+    expect(requests).toEqual([0, 1, 0, 1]);
+    if (!result.unchanged) {
+      expect(result.snapshot.items).toHaveLength(items.length);
+      expect(result.snapshot.itemFound).toBe(items.length);
+    }
+  });
+
+  it("fails after bounded pagination retries instead of checkpointing partial content", async () => {
+    const requests: number[] = [];
+    await expect(fetchPublicationContent(async (request) => {
+      requests.push(request.page);
+      return {
+        notModified: false,
+        page: page(
+          request.page === 0 ? items.length : items.length + 1,
+          request.page === 0 ? items.slice(0, 2) : items.slice(2),
+        ),
+        contentHash: `attempt-${request.page}`,
+        etag: null,
+        lastModified: null,
+      };
+    }, null, "parser-v1")).rejects.toThrow("item_found changed during pagination");
+    expect(requests).toEqual([0, 1, 0, 1, 0, 1]);
+  });
 });

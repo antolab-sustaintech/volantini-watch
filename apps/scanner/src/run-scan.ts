@@ -99,12 +99,25 @@ interface PublicationOutcome {
   offerPersistenceMs: number;
 }
 
+interface PublicationFailureState {
+  pagesRead: number;
+  itemCount: number;
+  rejectedCount: number;
+}
+
 function elapsedMs(startedAt: number): number {
   return Math.max(0, Math.round(performance.now() - startedAt));
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function summarizedErrors(errors: readonly string[], limit = 20): string | null {
+  if (errors.length === 0) return null;
+  const shown = errors.slice(0, limit).join("\n");
+  const omitted = errors.length - limit;
+  return omitted > 0 ? `${shown}\n... ${omitted} additional errors omitted` : shown;
 }
 
 function normalizedDisplayText(value: string): string {
@@ -194,8 +207,6 @@ async function processPublication(
   sql: Sql | null,
   checkId: string | null,
 ): Promise<PublicationOutcome> {
-  let sourceFetchMs = 0;
-  let offerPersistenceMs = 0;
   const publicationId = sql
     ? await upsertPublication(sql, {
         sourceId: pilotSourceId,
@@ -220,6 +231,56 @@ async function processPublication(
     });
   }
 
+  const failureState: PublicationFailureState = {
+    pagesRead: 0,
+    itemCount: 0,
+    rejectedCount: 0,
+  };
+  try {
+    return await collectAndPersistPublication(
+      adapter,
+      publication,
+      settings,
+      storeAbbrev,
+      storeId,
+      sql,
+      checkId,
+      publicationId,
+      failureState,
+    );
+  } catch (error) {
+    if (sql && checkId) {
+      try {
+        await recordPublicationRun(sql, {
+          checkId,
+          publicationId,
+          status: "failed",
+          pagesRead: failureState.pagesRead,
+          itemCount: failureState.itemCount,
+          rejectedCount: failureState.rejectedCount,
+          errorSummary: errorMessage(error),
+        });
+      } catch {
+        // Preserve the publication failure; the run remains marked "running".
+      }
+    }
+    throw error;
+  }
+}
+
+async function collectAndPersistPublication(
+  adapter: PilotChainAdapter,
+  publication: PilotPublication,
+  settings: PilotChainSettings,
+  storeAbbrev: string,
+  storeId: string,
+  sql: Sql | null,
+  checkId: string | null,
+  publicationId: string,
+  failureState: PublicationFailureState,
+): Promise<PublicationOutcome> {
+  let sourceFetchMs = 0;
+  let offerPersistenceMs = 0;
   const endpoint = buildDigitalGridUrl(settings.baseUrl, {
     abbrev: storeAbbrev,
     codPromo: publication.codPromo,
@@ -248,6 +309,9 @@ async function processPublication(
     );
     sourceFetchMs += elapsedMs(fetchStartedAt);
     if (fetched.unchanged) {
+      failureState.pagesRead = fetched.content.pageCount;
+      failureState.itemCount = fetched.content.itemFound;
+      failureState.rejectedCount = fetched.content.rejectedCount;
       const persistStartedAt = performance.now();
       await touchPublicationOffers(sql, publicationId);
       await markPublicationContentVerified(sql, publicationId);
@@ -323,6 +387,9 @@ async function processPublication(
   }
   const offerMappingMs = elapsedMs(mappingStartedAt);
   const rejected = errors.length;
+  failureState.pagesRead = snapshot.pageCount;
+  failureState.itemCount = snapshot.itemFound;
+  failureState.rejectedCount = rejected;
   let inserted = 0;
   let seen = 0;
   if (sql) {
@@ -336,41 +403,22 @@ async function processPublication(
     );
     const status = rejected > 0 ? "partial" : "ok";
     if (checkId) {
-      try {
-        const persisted = await persistChangedPublication(sql, {
+      const persisted = await persistChangedPublication(sql, {
+        publicationId,
+        offers,
+        run: {
+          checkId,
           publicationId,
-          offers,
-          run: {
-            checkId,
-            publicationId,
-            status,
-            pagesRead: snapshot.pageCount,
-            itemCount: snapshot.itemFound,
-            rejectedCount: rejected,
-            errorSummary: errors.length > 0 ? errors.slice(0, 20).join("\n") : null,
-          },
-          content,
-        });
-        inserted = persisted.inserted;
-        seen = persisted.seen;
-      } catch (error) {
-        try {
-          await recordPublicationRun(sql, {
-            checkId,
-            publicationId,
-            status: "failed",
-            pagesRead: snapshot.pageCount,
-            itemCount: snapshot.itemFound,
-            rejectedCount: rejected,
-            errorSummary: errors.length > 0
-              ? errors.slice(0, 20).join("\n")
-              : errorMessage(error),
-          });
-        } catch {
-          // Preserve the persistence failure; the run remains marked "running".
-        }
-        throw error;
-      }
+          status,
+          pagesRead: snapshot.pageCount,
+          itemCount: snapshot.itemFound,
+          rejectedCount: rejected,
+          errorSummary: summarizedErrors(errors),
+        },
+        content,
+      });
+      inserted = persisted.inserted;
+      seen = persisted.seen;
     } else {
       const persisted = await recordOffers(sql, offers);
       inserted = persisted.inserted;
@@ -609,7 +657,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
         checkId,
         status,
         { publications: publicationCount, offers: observedOffers, rejected },
-        errors.length > 0 ? errors.slice(0, 20).join("\n") : null,
+        summarizedErrors(errors),
       );
       const ownerTelegramId = ownerTelegramIdFromEnvironment(options.env);
       const owner = ownerTelegramId ? await profileByTelegramId(sql, ownerTelegramId) : null;

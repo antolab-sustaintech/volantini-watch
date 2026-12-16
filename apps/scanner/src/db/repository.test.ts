@@ -213,6 +213,43 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     expect(after[0]!.last_seen.getTime()).toBeGreaterThanOrEqual(before[0]!.last_seen.getTime());
   });
 
+  it("scopes publication source URL uniqueness to the store", async () => {
+    const secondStoreId = await upsertStore(sql, {
+      sourceId: "pilot-chain",
+      externalId: "BBB",
+      name: "Second synthetic store",
+      description: null,
+      city: "Synthetic city",
+      province: "AA",
+      cap: "00000",
+      lat: 0,
+      lon: 0,
+      isClosed: false,
+    });
+    const secondPublicationId = await upsertPublication(sql, {
+      sourceId: "pilot-chain",
+      storeId: secondStoreId,
+      externalId: "synthetic-publication",
+      slug: "synthetic",
+      title: "Synthetic publication",
+      sourceUrl: "https://example.invalid/publication",
+      validFrom: "2027-01-07",
+      validTo: "2027-01-13",
+    });
+    expect(secondPublicationId).not.toBe(publicationId);
+
+    await expect(upsertPublication(sql, {
+      sourceId: "pilot-chain",
+      storeId,
+      externalId: "synthetic-other-publication",
+      slug: "synthetic-other",
+      title: "Synthetic other publication",
+      sourceUrl: "https://example.invalid/publication",
+      validFrom: "2027-01-07",
+      validTo: "2027-01-13",
+    })).rejects.toThrow("publications_store_source_url_key");
+  });
+
   it("persists a changed publication and completion checkpoint atomically", async () => {
     const checkId = await startSourceCheck(sql, "pilot-chain");
     const content = publicationContent(publicationId, "batch-hash");

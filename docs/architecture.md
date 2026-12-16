@@ -91,7 +91,7 @@ Use minimal request rates, honest User-Agent identification, and conditional req
 10. Aggregate generic results for presentation and group one digest per user/day.
 11. Record delivery state and complete source checks with success/partial/failure status.
 
-Changed-publication persistence locks the publication row before reading existing offer families, preserves offer identity and title-version decisions in input order, then applies bounded multi-row writes for aliases, new offers, observations, supersession, and scopes. A failed persistence attempt rolls back its offers and completion checkpoint together; completed publications remain the crash-resume boundary. Unchanged revalidation still updates observation and coverage metadata without remapping offers.
+Changed-publication persistence locks the publication row before reading existing offer families, preserves offer identity and title-version decisions in input order, then applies bounded multi-row writes for aliases, new offers, observations, supersession, and scopes. A failed persistence attempt rolls back its offers and completion checkpoint together; completed publications remain the crash-resume boundary. Inconsistent pagination retries a complete publication snapshot a bounded number of times, and fetch or persistence failures mark the publication run failed without replacing its prior checkpoint. Unchanged revalidation still updates observation and coverage metadata without remapping offers.
 
 A multi-page flyer is one resumable extraction job, potentially involving several model calls. The LLM is never called once per user per watch item. Ambiguous classification work is cached/shared where it concerns public product facts.
 
