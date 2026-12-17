@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { isSourceScanEnabled } from "./config.js";
-import { pilotChainSettings } from "./sources/pilot-chain/settings.js";
+import { esselungaSettings } from "./sources/esselunga/settings.js";
 
-describe("pilotChainSettings", () => {
+describe("esselungaSettings", () => {
   it("requires an explicit source opt-in", () => {
-    expect(() => pilotChainSettings({})).toThrow(/disabled/);
+    expect(() => esselungaSettings({})).toThrow(/disabled/);
   });
 
   it("validates public source settings without exposing credentials", () => {
     expect(
-      pilotChainSettings({
-        PILOT_CHAIN_ENABLED: "true",
-        PILOT_CHAIN_BASE_URL: "https://example.invalid/",
-        PILOT_CHAIN_STORE_ABBREVS: "aaa,bbb,AAA",
+      esselungaSettings({
+        ESSELUNGA_ENABLED: "true",
+        ESSELUNGA_BASE_URL: "https://example.invalid/",
+        ESSELUNGA_STORE_ABBREVS: "aaa,bbb,AAA",
       }),
     ).toEqual({
       baseUrl: "https://example.invalid",
@@ -22,16 +22,16 @@ describe("pilotChainSettings", () => {
       promotionIds: [],
     });
     expect(() =>
-      pilotChainSettings({
-        PILOT_CHAIN_ENABLED: "true",
-        PILOT_CHAIN_BASE_URL: "https://user:secret@example.invalid",
-        PILOT_CHAIN_STORE_ABBREVS: "AAA",
+      esselungaSettings({
+        ESSELUNGA_ENABLED: "true",
+        ESSELUNGA_BASE_URL: "https://user:secret@example.invalid",
+        ESSELUNGA_STORE_ABBREVS: "AAA",
       }),
     ).toThrow(/without credentials/);
   });
 
   it("reads the reviewed host from the database and allows derived store selection", () => {
-    const settings = pilotChainSettings({}, {
+    const settings = esselungaSettings({}, {
       baseUrl: "https://source.invalid",
       enabled: true,
       termsStatus: "reviewed",
@@ -42,7 +42,7 @@ describe("pilotChainSettings", () => {
 
   it("refuses a source whose terms prohibit automated collection", () => {
     expect(() =>
-      pilotChainSettings({}, {
+      esselungaSettings({}, {
         baseUrl: "https://source.invalid",
         enabled: true,
         termsStatus: "prohibited",
@@ -52,28 +52,28 @@ describe("pilotChainSettings", () => {
 
   it("keeps a disabled database source disabled even with an env opt-in", () => {
     expect(() =>
-      pilotChainSettings({}, {
+      esselungaSettings({}, {
         baseUrl: "https://source.invalid",
         enabled: false,
         termsStatus: "terms_not_found",
       }),
     ).toThrow(/disabled/);
     expect(() =>
-      pilotChainSettings({ PILOT_CHAIN_ENABLED: "true" }, {
+      esselungaSettings({ ESSELUNGA_ENABLED: "true" }, {
         baseUrl: "https://source.invalid",
         enabled: false,
         termsStatus: "terms_not_found",
       }),
     ).toThrow(/disabled/);
-    expect(isSourceScanEnabled({ PILOT_CHAIN_ENABLED: "true" }, {
+    expect(isSourceScanEnabled({ ESSELUNGA_ENABLED: "true" }, {
       baseUrl: "https://source.invalid",
       enabled: false,
       termsStatus: "terms_not_found",
-    }, "PILOT_CHAIN")).toBe(false);
+    }, "ESSELUNGA")).toBe(false);
   });
 
   it("allows a local env-only configuration only when no database row exists", () => {
-    expect(isSourceScanEnabled({ PILOT_CHAIN_ENABLED: "true" }, null, "PILOT_CHAIN")).toBe(true);
-    expect(isSourceScanEnabled({}, null, "PILOT_CHAIN")).toBe(false);
+    expect(isSourceScanEnabled({ ESSELUNGA_ENABLED: "true" }, null, "ESSELUNGA")).toBe(true);
+    expect(isSourceScanEnabled({}, null, "ESSELUNGA")).toBe(false);
   });
 });

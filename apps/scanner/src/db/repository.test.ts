@@ -76,9 +76,9 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     await sql`delete from publications`;
     await sql`delete from stores`;
     await sql`delete from sources`;
-    await ensureSource(sql, "pilot-chain");
+    await ensureSource(sql, "esselunga");
     storeId = await upsertStore(sql, {
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
       externalId: "AAA",
       name: "Synthetic store",
       description: null,
@@ -90,7 +90,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
       isClosed: false,
     });
     publicationId = await upsertPublication(sql, {
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
       storeId,
       externalId: "synthetic-publication",
       slug: "synthetic",
@@ -226,7 +226,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
 
   it("scopes publication source URL uniqueness to the store", async () => {
     const secondStoreId = await upsertStore(sql, {
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
       externalId: "BBB",
       name: "Second synthetic store",
       description: null,
@@ -238,7 +238,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
       isClosed: false,
     });
     const secondPublicationId = await upsertPublication(sql, {
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
       storeId: secondStoreId,
       externalId: "synthetic-publication",
       slug: "synthetic",
@@ -250,7 +250,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     expect(secondPublicationId).not.toBe(publicationId);
 
     await expect(upsertPublication(sql, {
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
       storeId,
       externalId: "synthetic-other-publication",
       slug: "synthetic-other",
@@ -262,7 +262,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
   });
 
   it("persists a changed publication and completion checkpoint atomically", async () => {
-    const checkId = await startSourceCheck(sql, "pilot-chain");
+    const checkId = await startSourceCheck(sql, "esselunga");
     const content = publicationContent(publicationId, "batch-hash");
 
     expect(await persistChangedPublication(sql, {
@@ -314,7 +314,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     await recordOffer(sql, offer);
     const composed = { ...offer, rawTitle: "Synthetic pasta café 500 g" };
     const decomposed = { ...offer, rawTitle: "Synthetic pasta cafe\u0301 500 g" };
-    const checkId = await startSourceCheck(sql, "pilot-chain");
+    const checkId = await startSourceCheck(sql, "esselunga");
 
     expect(await persistChangedPublication(sql, {
       publicationId,
@@ -349,7 +349,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
   });
 
   it("can checkpoint a publication with zero accepted offers", async () => {
-    const checkId = await startSourceCheck(sql, "pilot-chain");
+    const checkId = await startSourceCheck(sql, "esselunga");
     expect(await persistChangedPublication(sql, {
       publicationId,
       offers: [],
@@ -372,7 +372,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
   });
 
   it("rolls back a failed publication batch and preserves the previous checkpoint", async () => {
-    const firstCheckId = await startSourceCheck(sql, "pilot-chain");
+    const firstCheckId = await startSourceCheck(sql, "esselunga");
     const firstContent = publicationContent(publicationId, "before-failure");
     await persistChangedPublication(sql, {
       publicationId,
@@ -414,7 +414,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     expect((await readPublicationContent(sql, publicationId))?.contentHash).toBe("before-failure");
 
     await sql`delete from offer_stores`;
-    const retryCheckId = await startSourceCheck(sql, "pilot-chain");
+    const retryCheckId = await startSourceCheck(sql, "esselunga");
     const newOffer = {
       ...offer,
       sourceOfferId: "synthetic-offer-2",
@@ -471,7 +471,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
   });
 
   it("batches publications larger than the chunk boundary", async () => {
-    const checkId = await startSourceCheck(sql, "pilot-chain");
+    const checkId = await startSourceCheck(sql, "esselunga");
     const offers = Array.from({ length: 501 }, (_, index) => ({
       ...offer,
       sourceOfferId: `offer-${index}`,
@@ -503,20 +503,20 @@ describeDatabase("PostgreSQL repository idempotency", () => {
 
   it("persists a supermarket display name and preserves it when omitted", async () => {
     const input = {
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
       baseUrl: "https://source.invalid",
       termsStatus: "terms_not_found" as const,
       enabled: true,
     };
     await configureSource(sql, { ...input, displayName: "Synthetic market" });
     const [named] = await sql<{ display_name: string | null }[]>`
-      select display_name from sources where id = 'pilot-chain'
+      select display_name from sources where id = 'esselunga'
     `;
     expect(named?.display_name).toBe("Synthetic market");
 
     await configureSource(sql, input);
     const [preserved] = await sql<{ display_name: string | null }[]>`
-      select display_name from sources where id = 'pilot-chain'
+      select display_name from sources where id = 'esselunga'
     `;
     expect(preserved?.display_name).toBe("Synthetic market");
   });

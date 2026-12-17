@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseQuantity } from "./quantity.js";
+import { parseQuantity, quantityFromAmount } from "./quantity.js";
 
 describe("parseQuantity", () => {
   it.each([
@@ -73,5 +73,36 @@ describe("parseQuantity", () => {
       packCount: 3,
       total: 1_500,
     });
+  });
+});
+
+describe("quantityFromAmount", () => {
+  it.each([
+    ["0.25", "kg", 250, "g"],
+    ["1.5", "lt", 1_500, "ml"],
+    ["6", "st", 6, "pz"],
+    ["60", "wg", 60, "lavaggi"],
+    ["0,5", "l", 500, "ml"],
+  ] as const)("converts %s %s", (amount, unit, quantity, expectedUnit) => {
+    expect(quantityFromAmount(amount, unit)).toEqual({
+      quantity,
+      unit: expectedUnit,
+      packCount: 1,
+      total: quantity,
+    });
+  });
+
+  it("applies pack count and rejects invalid input", () => {
+    expect(quantityFromAmount("0.3", "kg", 2)).toEqual({
+      quantity: 300,
+      unit: "g",
+      packCount: 2,
+      total: 600,
+    });
+    expect(quantityFromAmount("0", "kg")).toBeNull();
+    expect(quantityFromAmount("-1", "kg")).toBeNull();
+    expect(quantityFromAmount("abc", "kg")).toBeNull();
+    expect(quantityFromAmount("1", "bundle")).toBeNull();
+    expect(quantityFromAmount("1", "kg", 0)).toBeNull();
   });
 });

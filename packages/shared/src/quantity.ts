@@ -19,10 +19,48 @@ const UNIT_CONVERSIONS: Readonly<Record<string, UnitConversion>> = {
   kg: { unit: "g", multiplier: 1_000 },
   ml: { unit: "ml", multiplier: 1 },
   l: { unit: "ml", multiplier: 1_000 },
+  lt: { unit: "ml", multiplier: 1_000 },
   pz: { unit: "pz", multiplier: 1 },
+  st: { unit: "pz", multiplier: 1 },
   lavaggi: { unit: "lavaggi", multiplier: 1 },
   lavaggio: { unit: "lavaggi", multiplier: 1 },
+  wg: { unit: "lavaggi", multiplier: 1 },
 };
+
+/**
+ * Converts a source-provided structured quantity (for example amount=0.5,
+ * unit=kg) into the shared base-unit representation without guessing.
+ */
+export function quantityFromAmount(
+  amount: string | number,
+  unit: string,
+  packCount = 1,
+): ParsedQuantity | null {
+  const conversion = UNIT_CONVERSIONS[unit.trim().toLowerCase()];
+  if (conversion === undefined) return null;
+  const raw = typeof amount === "number" ? String(amount) : amount.trim();
+  if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return null;
+  const parsedQuantity = parsePositiveNumber(raw);
+  if (
+    parsedQuantity === null ||
+    !Number.isSafeInteger(packCount) ||
+    packCount <= 0
+  ) {
+    return null;
+  }
+  const quantity = Number((parsedQuantity * conversion.multiplier).toFixed(6));
+  const total = Number((quantity * packCount).toFixed(6));
+  if (
+    !Number.isFinite(quantity) ||
+    !Number.isFinite(total) ||
+    quantity <= 0 ||
+    quantity > Number.MAX_SAFE_INTEGER ||
+    total > Number.MAX_SAFE_INTEGER
+  ) {
+    return null;
+  }
+  return { quantity, unit: conversion.unit, packCount, total };
+}
 
 const QUANTITY_PATTERN =
   /(?<![\p{L}\p{N}.,'+-])(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|pz|lavaggi|lavaggio)\b/giu;

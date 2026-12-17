@@ -9,7 +9,7 @@ import {
 async function fixtureItems() {
   const contents = await readFile(
     new URL(
-      "../../../../../fixtures/pilot-chain/offer-page.json",
+      "../../../../../fixtures/esselunga/offer-page.json",
       import.meta.url,
     ),
     "utf8",

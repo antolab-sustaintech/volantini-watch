@@ -7,7 +7,7 @@ import {
 } from "@volantini-watch/shared";
 import type { OfferRecord } from "../../db/repository.js";
 import type { DigitalGridItem } from "./schemas.js";
-import { pilotChainSourceId } from "./settings.js";
+import { esselungaSourceId } from "./settings.js";
 
 function first(values: string[]): string | null {
   const value = values[0]?.trim();
@@ -50,7 +50,7 @@ export interface OfferMappingContext {
   fallbackValidTo: string | null;
 }
 
-export function mapPilotOffer(
+export function mapEsselungaOffer(
   item: DigitalGridItem,
   context: OfferMappingContext,
 ): OfferRecord {
@@ -93,7 +93,7 @@ export function mapPilotOffer(
   const condition = first(item.promozioni_desMeccanica);
   const conditions = condition ? [condition] : [];
   const offerKey = canonicalOfferIdentity({
-    sourceId: pilotChainSourceId,
+    sourceId: esselungaSourceId,
     storeId: context.storeAbbrev,
     productCode: item.code,
     channel: "in_store",

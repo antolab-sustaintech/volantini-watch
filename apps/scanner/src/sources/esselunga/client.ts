@@ -22,7 +22,7 @@ export interface ConditionalTextResult {
   lastModified: string | null;
 }
 
-export interface PilotChainClientOptions {
+export interface EsselungaClientOptions {
   baseUrl: string | URL;
   fetchImpl?: typeof globalThis.fetch;
   timeoutMs?: number;
@@ -33,13 +33,13 @@ export interface PilotChainClientOptions {
   now?: () => number;
 }
 
-export class PilotChainHttpError extends Error {
+export class EsselungaHttpError extends Error {
   readonly status: number;
   readonly url: string;
 
   constructor(status: number, url: URL) {
-    super(`Pilot Chain request failed with HTTP ${status}: ${url.toString()}`);
-    this.name = "PilotChainHttpError";
+    super(`esselunga request failed with HTTP ${status}: ${url.toString()}`);
+    this.name = "EsselungaHttpError";
     this.status = status;
     this.url = url.toString();
   }
@@ -100,7 +100,7 @@ function responseHeader(response: Response, name: string): string | null {
   return value ? value.slice(0, 1_024) : null;
 }
 
-export class PilotChainClient {
+export class EsselungaClient {
   readonly baseUrl: URL;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
@@ -114,7 +114,7 @@ export class PilotChainClient {
   private robotsText: string | null = null;
   private robotsLoaded = false;
 
-  constructor(options: PilotChainClientOptions) {
+  constructor(options: EsselungaClientOptions) {
     this.baseUrl = new URL(options.baseUrl);
     if (!["http:", "https:"].includes(this.baseUrl.protocol)) {
       throw new TypeError("baseUrl must use HTTP or HTTPS");
@@ -143,13 +143,13 @@ export class PilotChainClient {
 
   async getJson(path: string | URL): Promise<unknown> {
     const response = await this.get(path);
-    if (!response.ok) throw new PilotChainHttpError(response.status, new URL(response.url || path, this.baseUrl));
+    if (!response.ok) throw new EsselungaHttpError(response.status, new URL(response.url || path, this.baseUrl));
     return (await response.json()) as unknown;
   }
 
   async getText(path: string | URL): Promise<string> {
     const response = await this.get(path);
-    if (!response.ok) throw new PilotChainHttpError(response.status, new URL(response.url || path, this.baseUrl));
+    if (!response.ok) throw new EsselungaHttpError(response.status, new URL(response.url || path, this.baseUrl));
     return response.text();
   }
 
@@ -170,7 +170,7 @@ export class PilotChainClient {
     if (response.status === 304) {
       return { notModified: true, text: null, etag: etag ?? validators.etag ?? null, lastModified: lastModified ?? validators.lastModified ?? null };
     }
-    if (!response.ok) throw new PilotChainHttpError(response.status, new URL(response.url || path, this.baseUrl));
+    if (!response.ok) throw new EsselungaHttpError(response.status, new URL(response.url || path, this.baseUrl));
     return { notModified: false, text: await response.text(), etag, lastModified };
   }
 
@@ -180,7 +180,7 @@ export class PilotChainClient {
       if (response.status === 404) {
         this.robotsText = null;
       } else if (!response.ok) {
-        throw new PilotChainHttpError(
+        throw new EsselungaHttpError(
           response.status,
           new URL(response.url || "/robots.txt", this.baseUrl),
         );
@@ -208,12 +208,12 @@ export class PilotChainClient {
       const response = await this.fetchWithTimeout(url, headers);
 
       if (response.status === 401 || response.status === 403) {
-        throw new PilotChainHttpError(response.status, url);
+        throw new EsselungaHttpError(response.status, url);
       }
       if (response.status !== 429 && response.status < 500) return response;
       if (response.status >= 600) return response;
       if (attempt >= this.maxRetries) {
-        throw new PilotChainHttpError(response.status, url);
+        throw new EsselungaHttpError(response.status, url);
       }
 
       const exponentialBackoff = Math.min(

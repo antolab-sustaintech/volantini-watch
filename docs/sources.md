@@ -1,6 +1,6 @@
 # Source policy and feasibility
 
-Retailer names and concrete hostnames are intentionally generalized in this public document. The two candidates are called **Pilot Chain** (structured JSON) and **Secondary Chain** (PDF/viewer). Reviewed endpoints must be revalidated when their adapters are configured.
+Retailer hostnames and user-facing display labels are intentionally kept out of this public document. The structured source is `esselunga` (structured JSON); the other candidate is **Secondary Chain** (PDF/viewer). Reviewed endpoints must be revalidated when their adapters are configured.
 
 ## Policy
 
@@ -48,14 +48,14 @@ For backward compatibility, `pnpm source:configure <https origin>` without a sou
 
 A scan never re-enables a disabled or prohibited source. The database `enabled` flag is the kill switch: `source:disable <source-id>` makes the next scan skip that source before creating an adapter or issuing any request. Environment `<PREFIX>_ENABLED=true` and `<PREFIX>_BASE_URL` overrides are for local dry runs when no database row exists / when reviewing a dry run, not to override a database kill switch. `source:enable` refuses an unconfigured source or one whose terms are `prohibited`.
 
-### A. Point the existing Pilot Chain adapter at its reviewed host
+### A. Point the existing `esselunga` adapter at its reviewed host
 
 The adapter knows one endpoint shape (`/services/istituzionale35/all-stores.json`, the store-selected flyer page, and the `digital-grid` JSON). Configure it once:
 
 ```sh
-pnpm source:configure pilot-chain https://<reviewed-host> --name <supermarket>            # records terms_not_found
-pnpm source:configure pilot-chain https://<reviewed-host> --reviewed --name <supermarket> # records an explicit review
-pnpm scan --dry --source pilot-chain
+pnpm source:configure esselunga https://<reviewed-host> --name <supermarket>            # records terms_not_found
+pnpm source:configure esselunga https://<reviewed-host> --reviewed --name <supermarket> # records an explicit review
+pnpm scan --dry --source esselunga
 ```
 
 ### B. Add a different retailer (new adapter)
@@ -77,14 +77,14 @@ Then add one isolated directory under `apps/scanner/src/sources/<source-id>/` wi
 
 | Source | State | Notes |
 | --- | --- | --- |
-| `pilot-chain` | Implemented; limited owner-only spike | Structured JSON adapter and tests complete; `terms_not_found`; not production-enabled |
+| `esselunga` | Implemented; limited owner-only spike | Structured JSON adapter and tests complete; `terms_not_found`; legacy `pilot-chain` source id migrated in migration `0007` preserving history; not production-enabled |
 | `carrefour` | **Blocked / unusable right now** | `/robots.txt` returned HTTP 403 Cloudflare managed challenge; no adapter, configuration, or requests beyond that |
 | `secondary-chain` | Candidate; partially investigated | Viewer/PDF flow and regional selection remain unresolved |
+| `penny` | Adapter implemented; owner-reviewed; configured and enabled | Permissive robots; public Nuxt store catalogue and national weekly flyer with structured product/price payload; terms restrict reproduction/republishing without written authorization (personal storage/printing exception) and no automation-specific prohibition was found; owner accepted the private owner-only terms-risk decision on 2026-12-17 (not legal permission) |
 | Candidate D | Promising alternative; not implemented | Permissive robots; public store pages and per-store promotion URLs observed in sitemap; terms/content flow still to validate |
-| Candidate E | Promising alternative; not implemented | Permissive robots; public store locator and offer/category pages with inline structured data observed; terms/scope still to validate |
 | Candidate F/G | Accessible but lower priority | Permissive robots and some public store/promotion pages, but national flyer flow unclear or fragmented |
 
-Concrete retailer names, hostnames, and probe evidence for candidates are kept in the gitignored `SOURCES.local.md` rather than tracked documentation. Before implementing any candidate, complete the same terms/robots/store/publication/offer/scope review as for the pilot source.
+Concrete retailer names, hostnames, and probe evidence for candidates are kept in the gitignored `SOURCES.local.md` rather than tracked documentation. Before implementing any candidate, complete the same terms/robots/store/publication/offer/scope review as for the esselunga source.
 
 ## Review status
 
@@ -100,6 +100,27 @@ The owner recorded a private, single-owner, non-commercial terms-risk decision f
 
 The first required policy request, `GET /robots.txt` against the primary reviewed origin, returned **HTTP 403** with a Cloudflare managed challenge (`cf-mitigated: challenge`, JavaScript/cookie challenge page). Collection stopped immediately: no further paths, alternate hosts, or browser/DevTools flow was attempted, and no challenge or access control was bypassed. Because robots could not be verified, the source was not configured, enabled, or implemented, and no adapter exists. Retry only if publicly delivered unauthenticated access becomes available normally; do not bypass the block.
 
+### `penny` source findings — 2026-12-17
+
+Public first-party paths reviewed (all after checking that origin's `/robots.txt`, which allows these paths and publishes only a sitemap directive):
+
+- Store locator: `/punti-vendita`
+- Offers/flyer overview: `/offerte`
+- Flyer publication categories: `/categorie/<slug>` with 1-based `?page=<n>`
+- Legal terms: `/note-legali`
+
+**Terms review:** the public terms page states that site material/content is protected and cannot be appropriated, reproduced, modified, distributed, or republished without the retailer's express written authorization, with an exception for storing/printing information solely for personal use. No automation-specific prohibition was found. This is an operator terms-risk decision, not legal permission. The owner explicitly confirmed acceptance for the private owner-only scope on 2026-12-17 and the source was configured with `terms_status = reviewed`.
+
+**Store catalogue:** the public store page embeds a Nuxt server payload containing 440 store records with `storeId`, city, street, CAP/zip, region/province, latitude/longitude, `open` status, and renovation flags. The adapter validates these with zod and maps open/renovation state to the generic store closed flag. No retailer hostname or display name is stored in code or docs.
+
+**Publications and offers:** the public offers page embeds a product group for the active national weekly flyer. Its products' category paths expose the flyer root category (`key`, `slug`, `name`), and product `price.validityStart`/`validityEnd` provide the publication validity range. The category page is paginated at 30 products per page (`pages`, `total`), and offers are structured in the same Nuxt payload — no PDF or vision extraction is needed. Product records include stable `productId` and `sku`, name/brand, structured `amount` and unit label, regular/crossed/loyalty prices, validity dates, category paths, and publication flags.
+
+**Scope:** publication and offer payloads contain no store or region input; the flyer is national/chain-wide. A live two-store/two-region check (Lombardia and Toscana) returned the same publication and product catalogue; per-store offer scope is represented through the existing store-scoped publication model. No store-specific variation was observed for the active flyer.
+
+**Mapping and safety:** regular prices use the explicit `REGULAR` mechanic, crossed prices `SINGLE_PROMO`, and loyalty prices `SINGLE_LOYALTY` with explicit source-derived loyalty conditions. Unknown mechanics (`promotionType`/quantity-based `FROM`, `pt-multi`, non-empty bundle info) keep the raw price/quantity but leave effective totals and unit prices uncomputed. Quantities come from structured amount/unit fields via shared code, falling back to title parsing; organic/wholemeal remain unknown because the source exposes no explicit flags. Invalid product items are quarantined with page/index/path errors; mapping errors are recorded without hiding source quality. Content identity is a canonical hash of normalized page payloads plus parser version; no ETag/Last-Modified validators were observed, so unchanged publications are skipped by content hash. Raw responses and media are never persisted. The adapter checks robots for every exact path before each request, uses sequential paced requests with an honest User-Agent, retries only transient 5xx responses, and stops on 401/403/429/access-control errors.
+
+**Current state:** adapter, synthetic fixtures, and tests are implemented and the offline/live dry run passed. The reviewed host and display name are persisted in the database (not the repository), and the source is enabled for the owner-only scope. Use `pnpm source:list penny` for state and `pnpm source:disable penny` as the kill switch.
+
 ### Where the review outcome is stored
 
 The reviewed host and terms state live in the `sources` table (`base_url`, `terms_status`, `terms_reviewed_at`), never in the repository, because retailer hostnames are generalized in this public document. Record them once with:
@@ -111,17 +132,17 @@ pnpm source:configure <https origin> --reviewed --name <supermarket> # records a
 
 The command fetches `robots.txt` and refuses to persist a host whose required paths are disallowed. It cannot judge whether automated collection is permitted: that stays a human decision encoded by `--reviewed`. A source marked `prohibited` keeps the adapter disabled. Scans never re-enable a source that an operator disabled.
 
-For daily scans, the scanner stores only per-publication content hashes, aggregate counts, and HTTP validators (ETag/Last-Modified). All stored pages are revalidated conditionally; an unchanged publication updates observation and coverage state without remapping offers. Pilot Chain publications are requested in one bounded response when the source returns all rows matching its declared item count, avoiding cross-page count drift; larger or capped responses fall back to guarded, retried pagination. Source responses, flyer pages, PDFs, and images are not retained.
+For daily scans, the scanner stores only per-publication content hashes, aggregate counts, and HTTP validators (ETag/Last-Modified). All stored pages are revalidated conditionally; an unchanged publication updates observation and coverage state without remapping offers. `esselunga` publications are requested in one bounded response when the source returns all rows matching its declared item count, avoiding cross-page count drift; larger or capped responses fall back to guarded, retried pagination. Source responses, flyer pages, PDFs, and images are not retained.
 
-Store selection is derived from the owner's CAP and radius against the public store catalogue, so no store list has to be maintained by hand. `PILOT_CHAIN_STORE_ABBREVS` remains an explicit override.
+Store selection is derived from the owner's CAP and radius against the public store catalogue, so no store list has to be maintained by hand. `ESSELUNGA_STORE_ABBREVS` remains an explicit override. Migration `0007` moves any legacy `pilot-chain` source row and its history/identity keys to `esselunga` without dropping data.
 
-## Pilot decision
+## esselunga decision
 
-**Pilot Chain is selected for M1.** Its public store catalogue and offer grid expose structured JSON with stable ids, coordinates, prices, dates, and promotion mechanics. This allows a parser-first adapter and avoids making multimodal PDF extraction the first critical dependency.
+**`esselunga` is selected for M1.** Its public store catalogue and offer grid expose structured JSON with stable ids, coordinates, prices, dates, and promotion mechanics. This allows a parser-first adapter and avoids making multimodal PDF extraction the first critical dependency.
 
 Secondary Chain remains the second-source candidate. Its public viewer API provides publication/page metadata and a PDF, but the inspected weekly publication returned no structured product list, so it requires PDF/vision extraction and further store/regional-selection work.
 
-## Pilot Chain findings
+## `esselunga` findings
 
 Public first-party paths reviewed:
 
@@ -131,7 +152,7 @@ Public first-party paths reviewed:
 
 ### Public store catalogue
 
-`GET {pilot-chain-host}/services/istituzionale35/all-stores.json`
+`GET {esselunga-host}/services/istituzionale35/all-stores.json`
 
 The 2026-12-09 response contained 202 store records with:
 
@@ -146,7 +167,7 @@ A single daily or less-frequent catalogue refresh is sufficient initially; openi
 
 A public store selector is available as:
 
-`{pilot-chain-host}/it-it/promozioni/volantini.<abbrev-lowercase>.html`
+`{esselunga-host}/it-it/promozioni/volantini.<abbrev-lowercase>.html`
 
 The returned page identifies the selected store and gives direct links for each promotion:
 
@@ -160,7 +181,7 @@ The generic flyer HTML also exposes `data-cod-promo`, title, and validity dates.
 Endpoint shape:
 
 ```text
-GET {pilot-chain-host}/services/istituzionale35/digital-grid
+GET {esselunga-host}/services/istituzionale35/digital-grid
     .condition:nav_menu
     .abbrev:{store-abbrev}
     .page:{zero-based-page}
@@ -200,14 +221,14 @@ The live selected-store review completed on 2026-12-09:
 - Two persistent runs against an isolated PostgreSQL database produced `inserted: 243` followed by `seen: 243`, with no duplicate offers.
 - No source HTML, JSON response, flyer image, PDF, or temporary database was retained in the repository.
 
-### Deferred Pilot Chain work
+### Deferred `esselunga` work
 
 - Map additional promotion mechanic codes only after reviewing real examples; unknown mechanics remain uncomputed.
 - Keep loyalty, stock, quantity, and other conditions explicit.
-- Do not access the separate ecommerce host in the in-store pilot. Online delivery eligibility requires a separate later review.
+- Do not access the separate ecommerce host in the in-store esselunga source. Online delivery eligibility requires a separate later review.
 - Recheck robots/terms before moving beyond the owner-only spike.
 
-**Status:** selected M1 pilot under the limited-spike safeguards; not production-enabled.
+**Status:** selected M1 source under the limited-spike safeguards; not production-enabled.
 
 ## Secondary Chain findings
 
@@ -266,7 +287,7 @@ Requests for the same weekly UUID using two different store/region inputs return
 
 ## Fixtures and media
 
-Tests use synthetic data or minimal factual field-shape excerpts. The synthetic fixtures in `fixtures/pilot-chain/` contain no real products, stores, prices, images, or complete source responses.
+Tests use synthetic data or minimal factual field-shape excerpts. The synthetic fixtures in `fixtures/esselunga/` contain no real products, stores, prices, images, or complete source responses.
 
 Do not commit complete flyer PDFs, page images, or product-image corpora. Do not use external scraper repositories as implementation references.
 

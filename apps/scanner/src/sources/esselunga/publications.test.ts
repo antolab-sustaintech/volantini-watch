@@ -8,7 +8,7 @@ import { parseItalianValidity, parsePublications } from "./publications.js";
 
 const BASE_URL = "https://source.invalid";
 
-describe("Pilot Chain publications and URLs", () => {
+describe("esselunga publications and URLs", () => {
   it("builds the documented zero-based AEM digital-grid selector URL", () => {
     expect(
       buildDigitalGridUrl(BASE_URL, {
@@ -39,7 +39,7 @@ describe("Pilot Chain publications and URLs", () => {
   it("parses promotion ids, titles, dates, and digital-grid links", async () => {
     const html = await readFile(
       new URL(
-        "../../../../../fixtures/pilot-chain/publications.html",
+        "../../../../../fixtures/esselunga/publications.html",
         import.meta.url,
       ),
       "utf8",

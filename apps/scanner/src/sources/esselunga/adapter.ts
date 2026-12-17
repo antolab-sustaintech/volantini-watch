@@ -11,34 +11,34 @@ import { selectStoresToScan } from "../../store-selection.js";
 import {
   buildDigitalGridUrl,
   buildStorePublicationsUrl,
-  PilotChainClient,
+  EsselungaClient,
   type ConditionalValidators,
-  type PilotChainClientOptions,
+  type EsselungaClientOptions,
 } from "./client.js";
 import {
   fetchPublicationContent,
-  PILOT_PARSER_VERSION,
+  ESSELUNGA_PARSER_VERSION,
 } from "./content.js";
-import { mapPilotOffer } from "./mapper.js";
+import { mapEsselungaOffer } from "./mapper.js";
 import {
   paginateOfferPages,
   type PaginatedOffers,
 } from "./pagination.js";
 import {
   parsePublications,
-  type PilotPublication,
+  type EsselungaPublication,
 } from "./publications.js";
 import {
   parseDigitalGridResponse,
   parseStoresResponse,
   type ParsedOfferPage,
-  type PilotStore,
+  type EsselungaStore,
 } from "./schemas.js";
-import { pilotChainSourceId } from "./settings.js";
+import { esselungaSourceId } from "./settings.js";
 
 const ALL_STORES_PATH = "/services/istituzionale35/all-stores.json";
 const PUBLICATIONS_PATH = "/it-it/promozioni/volantini.html";
-export const PILOT_CHAIN_REQUIRED_PATHS = [ALL_STORES_PATH, PUBLICATIONS_PATH] as const;
+export const ESSELUNGA_REQUIRED_PATHS = [ALL_STORES_PATH, PUBLICATIONS_PATH] as const;
 const DEFAULT_PAGE_SIZE = 20;
 const DEFAULT_MAX_PAGES = 50;
 
@@ -66,13 +66,13 @@ export type ConditionalOfferPage =
       lastModified: string | null;
     };
 
-export interface PilotChainAdapterOptions extends PilotChainClientOptions {
+export interface EsselungaAdapterOptions extends EsselungaClientOptions {
   storeAbbrevs?: readonly string[];
   promotionIds?: readonly string[];
   pageSize?: number;
 }
 
-function toSourceStore(store: PilotStore): SourceStore {
+function toSourceStore(store: EsselungaStore): SourceStore {
   return {
     externalId: store.abbrev,
     name: store.name,
@@ -86,16 +86,16 @@ function toSourceStore(store: PilotStore): SourceStore {
   };
 }
 
-export class PilotChainAdapter implements SourceAdapter {
-  readonly sourceId = pilotChainSourceId;
-  readonly requiredPaths = PILOT_CHAIN_REQUIRED_PATHS;
-  private readonly client: PilotChainClient;
+export class EsselungaAdapter implements SourceAdapter {
+  readonly sourceId = esselungaSourceId;
+  readonly requiredPaths = ESSELUNGA_REQUIRED_PATHS;
+  private readonly client: EsselungaClient;
   private readonly storeAbbrevs: readonly string[];
   private readonly promotionIds: readonly string[];
   private readonly pageSize: number;
 
-  constructor(options: PilotChainAdapterOptions) {
-    this.client = new PilotChainClient(options);
+  constructor(options: EsselungaAdapterOptions) {
+    this.client = new EsselungaClient(options);
     this.storeAbbrevs = (options.storeAbbrevs ?? []).map((value) => value.toUpperCase());
     this.promotionIds = options.promotionIds ?? [];
     this.pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
@@ -103,7 +103,7 @@ export class PilotChainAdapter implements SourceAdapter {
 
   async assertPublicPathAllowed(path: string | URL): Promise<void> {
     if (!(await this.client.isPathAllowedByRobots(path))) {
-      throw new Error(`Pilot Chain path is disallowed by robots.txt: ${path.toString()}`);
+      throw new Error(`esselunga path is disallowed by robots.txt: ${path.toString()}`);
     }
   }
 
@@ -160,7 +160,7 @@ export class PilotChainAdapter implements SourceAdapter {
       .map((id) => `Promotion ${id} was not found at ${store.externalId}`);
   }
 
-  private toSourcePublication(publication: PilotPublication): SourcePublication {
+  private toSourcePublication(publication: EsselungaPublication): SourcePublication {
     const filename = new URL(publication.digitalGridUrl).pathname.split("/").pop();
     return {
       externalId: publication.codPromo,
@@ -176,7 +176,7 @@ export class PilotChainAdapter implements SourceAdapter {
 
   async getOfferPage(request: OfferPageRequest): Promise<ParsedOfferPage> {
     const result = await this.getOfferPageContent(request);
-    if (result.notModified) throw new Error("Pilot Chain returned an unexpected 304 response");
+    if (result.notModified) throw new Error("esselunga returned an unexpected 304 response");
     return result.page;
   }
 
@@ -190,11 +190,11 @@ export class PilotChainAdapter implements SourceAdapter {
     if (response.notModified) {
       return { notModified: true, etag: response.etag, lastModified: response.lastModified };
     }
-    if (response.text === null) throw new Error("Pilot Chain returned an empty offer page body");
+    if (response.text === null) throw new Error("esselunga returned an empty offer page body");
     const page = parseDigitalGridResponse(JSON.parse(response.text) as unknown);
     if (page.status !== "OK" || page.errorCode !== 200) {
       throw new Error(
-        `Pilot Chain offer page returned status=${page.status}, error_code=${page.errorCode}`,
+        `esselunga offer page returned status=${page.status}, error_code=${page.errorCode}`,
       );
     }
     return {
@@ -246,7 +246,7 @@ export class PilotChainAdapter implements SourceAdapter {
         }, { etag: request.etag, lastModified: request.lastModified });
       },
       existing,
-      PILOT_PARSER_VERSION,
+      ESSELUNGA_PARSER_VERSION,
       maxPages,
     );
     const sourceFetchMs = Math.max(0, Math.round(performance.now() - fetchStartedAt));
@@ -265,7 +265,7 @@ export class PilotChainAdapter implements SourceAdapter {
     for (const item of snapshot.items) {
       try {
         offers.push(
-          mapPilotOffer(item, {
+          mapEsselungaOffer(item, {
             publicationId: context.publicationId,
             storeAbbrev: storeExternalId,
             storeId: context.storeId,
@@ -280,7 +280,7 @@ export class PilotChainAdapter implements SourceAdapter {
     const offerMappingMs = Math.max(0, Math.round(performance.now() - mappingStartedAt));
     return {
       unchanged: false,
-      parserVersion: PILOT_PARSER_VERSION,
+      parserVersion: ESSELUNGA_PARSER_VERSION,
       sourceFetchMs,
       offerMappingMs,
       snapshot: {

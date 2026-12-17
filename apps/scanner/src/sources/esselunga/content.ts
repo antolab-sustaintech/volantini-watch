@@ -10,7 +10,7 @@ import type {
   ParsedOfferPage,
 } from "./schemas.js";
 
-export const PILOT_PARSER_VERSION = "pilot-chain-structured-v1";
+export const ESSELUNGA_PARSER_VERSION = "esselunga-structured-v1";
 export const WHOLE_PUBLICATION_ROWS = 2000;
 const DEFAULT_MAX_PAGES = 100;
 const MAX_SNAPSHOT_ATTEMPTS = 3;
@@ -28,7 +28,7 @@ export interface SnapshotInvalidItem {
   error: OfferItemError["error"];
 }
 
-export interface PilotPublicationSnapshot {
+export interface EsselungaPublicationSnapshot {
   itemFound: number;
   items: DigitalGridItem[];
   invalidItems: SnapshotInvalidItem[];
@@ -48,9 +48,9 @@ export interface PageFetchRequest {
 
 export type PageFetcher = (request: PageFetchRequest) => Promise<ConditionalOfferPage>;
 
-export type PilotPublicationContentResult =
+export type EsselungaPublicationContentResult =
   | { unchanged: true; content: StoredPublicationContent }
-  | { unchanged: false; snapshot: PilotPublicationSnapshot };
+  | { unchanged: false; snapshot: EsselungaPublicationSnapshot };
 
 function invalidItemsForPage(page: number, parsed: ParsedOfferPage): SnapshotInvalidItem[] {
   return parsed.invalidItems.map((invalid) => ({
@@ -69,7 +69,7 @@ function snapshotFromPages(
     lastModified: string | null;
   }[],
   parserVersion: string,
-): PilotPublicationSnapshot | null {
+): EsselungaPublicationSnapshot | null {
   if (pages.length === 0) return null;
   const itemFound = pages[0]?.page.itemFound;
   if (itemFound === undefined) return null;
@@ -107,29 +107,29 @@ async function fetchAllPages(
   fetchPage: PageFetcher,
   parserVersion: string,
   maxPages: number,
-): Promise<PilotPublicationSnapshot> {
+): Promise<EsselungaPublicationSnapshot> {
   const pages: Extract<ConditionalOfferPage, { notModified: false }>[] = [];
   let itemFound: number | null = null;
   let received = 0;
   let pageNumber = 0;
   while (itemFound === null || received < itemFound) {
     if (pageNumber >= maxPages) {
-      throw new Error(`Pilot Chain pagination needs more than the configured ${maxPages} pages`);
+      throw new Error(`esselunga pagination needs more than the configured ${maxPages} pages`);
     }
     const result = await fetchPage({ page: pageNumber, etag: null, lastModified: null });
     if (result.notModified) {
-      throw new Error("Pilot Chain returned an unexpected 304 response without validators");
+      throw new Error("esselunga returned an unexpected 304 response without validators");
     }
     if (itemFound === null) {
       itemFound = result.page.itemFound;
     } else if (result.page.itemFound !== itemFound) {
       throw new InconsistentPublicationSnapshotError(
-        "Pilot Chain item_found changed during pagination",
+        "esselunga item_found changed during pagination",
       );
     }
     if (received < itemFound && result.page.rawItemCount === 0) {
       throw new InconsistentPublicationSnapshotError(
-        `Pilot Chain returned an empty page after ${received}/${itemFound} items`,
+        `esselunga returned an empty page after ${received}/${itemFound} items`,
       );
     }
     received += result.page.rawItemCount;
@@ -137,14 +137,14 @@ async function fetchAllPages(
     pageNumber += 1;
   }
   const snapshot = snapshotFromPages(pages, parserVersion);
-  if (!snapshot) throw new Error("Pilot Chain pagination returned incomplete content");
+  if (!snapshot) throw new Error("esselunga pagination returned incomplete content");
   return snapshot;
 }
 
 async function fetchSingleResponseSnapshot(
   fetchPage: PageFetcher,
   parserVersion: string,
-): Promise<PilotPublicationSnapshot | null> {
+): Promise<EsselungaPublicationSnapshot | null> {
   const result = await fetchPage({
     page: 0,
     etag: null,
@@ -152,7 +152,7 @@ async function fetchSingleResponseSnapshot(
     rows: WHOLE_PUBLICATION_ROWS,
   });
   if (result.notModified) {
-    throw new Error("Pilot Chain returned an unexpected 304 response without validators");
+    throw new Error("esselunga returned an unexpected 304 response without validators");
   }
   // One response is an internally consistent source snapshot. Fall back to
   // guarded pagination if the source caps rows or the publication is larger.
@@ -164,7 +164,7 @@ async function fetchStablePaginatedSnapshot(
   fetchPage: PageFetcher,
   parserVersion: string,
   maxPages: number,
-): Promise<PilotPublicationSnapshot> {
+): Promise<EsselungaPublicationSnapshot> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= MAX_SNAPSHOT_ATTEMPTS; attempt += 1) {
     try {
@@ -186,7 +186,7 @@ async function fetchStableSnapshot(
   fetchPage: PageFetcher,
   parserVersion: string,
   maxPages: number,
-): Promise<PilotPublicationSnapshot> {
+): Promise<EsselungaPublicationSnapshot> {
   const singleResponse = await fetchSingleResponseSnapshot(fetchPage, parserVersion);
   if (singleResponse) return singleResponse;
   return fetchStablePaginatedSnapshot(fetchPage, parserVersion, maxPages);
@@ -200,9 +200,9 @@ async function fetchStableSnapshot(
 export async function fetchPublicationContent(
   fetchPage: PageFetcher,
   existing: StoredPublicationContent | null,
-  parserVersion: string = PILOT_PARSER_VERSION,
+  parserVersion: string = ESSELUNGA_PARSER_VERSION,
   maxPages: number = DEFAULT_MAX_PAGES,
-): Promise<PilotPublicationContentResult> {
+): Promise<EsselungaPublicationContentResult> {
   if (existing && existing.parserVersion === parserVersion && existing.pages.length > 0) {
     const responses: ConditionalOfferPage[] = [];
     const singlePageCache = existing.pages.length === 1;

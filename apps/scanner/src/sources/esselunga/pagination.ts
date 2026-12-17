@@ -35,7 +35,7 @@ export async function paginateOfferPages(
   while (itemFound === null || receivedItems < itemFound) {
     if (page >= maxPages) {
       throw new Error(
-        `Pilot Chain pagination needs more than the configured ${maxPages} pages`,
+        `esselunga pagination needs more than the configured ${maxPages} pages`,
       );
     }
 
@@ -43,7 +43,7 @@ export async function paginateOfferPages(
     if (itemFound === null) {
       itemFound = current.itemFound;
     } else if (current.itemFound !== itemFound) {
-      throw new Error("Pilot Chain item_found changed during pagination");
+      throw new Error("esselunga item_found changed during pagination");
     }
 
     receivedItems += current.rawItemCount;
@@ -56,7 +56,7 @@ export async function paginateOfferPages(
 
     if (receivedItems < itemFound && current.rawItemCount === 0) {
       throw new Error(
-        `Pilot Chain returned an empty page after ${receivedItems}/${itemFound} items`,
+        `esselunga returned an empty page after ${receivedItems}/${itemFound} items`,
       );
     }
   }

@@ -2,11 +2,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { fixturesDirectory } from "./repo-root.js";
-import { mapPilotOffer, type OfferMappingContext } from "./sources/pilot-chain/mapper.js";
+import { mapEsselungaOffer, type OfferMappingContext } from "./sources/esselunga/mapper.js";
 import {
   parseDigitalGridResponse,
   type DigitalGridItem,
-} from "./sources/pilot-chain/index.js";
+} from "./sources/esselunga/index.js";
 
 const context: OfferMappingContext = {
   publicationId: "synthetic-publication-id",
@@ -18,13 +18,13 @@ const context: OfferMappingContext = {
 let items: DigitalGridItem[];
 
 beforeAll(async () => {
-  const json = JSON.parse(await readFile(resolve(fixturesDirectory, "pilot-chain/offer-page.json"), "utf8")) as unknown;
+  const json = JSON.parse(await readFile(resolve(fixturesDirectory, "esselunga/offer-page.json"), "utf8")) as unknown;
   items = parseDigitalGridResponse(json).items;
 });
 
-describe("mapPilotOffer", () => {
+describe("mapEsselungaOffer", () => {
   it("computes flexible-size unit prices from source facts", () => {
-    const small = mapPilotOffer(items[0]!, context);
+    const small = mapEsselungaOffer(items[0]!, context);
     expect(small).toMatchObject({
       basePriceCents: 120,
       promoPriceCents: 90,
@@ -36,13 +36,13 @@ describe("mapPilotOffer", () => {
       paidQuantity: 1,
       receivedQuantity: 1,
     });
-    const large = mapPilotOffer(items[1]!, context);
+    const large = mapEsselungaOffer(items[1]!, context);
     expect(large.effectiveUnitPrice).toBe(1.6);
     expect(large.offerKey).not.toBe(small.offerKey);
   });
 
   it("computes total spend and unit price across multibuy received items", () => {
-    const offer = mapPilotOffer(items[2]!, context);
+    const offer = mapEsselungaOffer(items[2]!, context);
     expect(offer).toMatchObject({
       basePriceCents: 600,
       effectiveTotalPriceCents: 1200,
@@ -55,7 +55,7 @@ describe("mapPilotOffer", () => {
   });
 
   it("computes a source special price for a single item", () => {
-    const offer = mapPilotOffer(
+    const offer = mapEsselungaOffer(
       {
         ...items[0]!,
         promozioni_codMeccanica: ["M003"],
@@ -75,7 +75,7 @@ describe("mapPilotOffer", () => {
   });
 
   it("leaves unknown mechanics and quantities uncomputed", () => {
-    const unknown = mapPilotOffer(
+    const unknown = mapEsselungaOffer(
       {
         ...items[0]!,
         promozioni_codMeccanica: ["UNKNOWN"],
@@ -90,14 +90,14 @@ describe("mapPilotOffer", () => {
   });
 
   it("includes store and validity in identity", () => {
-    const first = mapPilotOffer(items[0]!, context);
-    const otherStore = mapPilotOffer(items[0]!, { ...context, storeAbbrev: "BBB" });
+    const first = mapEsselungaOffer(items[0]!, context);
+    const otherStore = mapEsselungaOffer(items[0]!, { ...context, storeAbbrev: "BBB" });
     expect(otherStore.offerKey).not.toBe(first.offerKey);
   });
 
   it("rejects invalid source dates", () => {
     expect(() =>
-      mapPilotOffer(
+      mapEsselungaOffer(
         { ...items[0]!, promozioni_dataInizioPromoArticolo: ["not-a-date"] },
         context,
       ),

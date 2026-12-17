@@ -19,13 +19,13 @@ describe("parseCliArgs", () => {
       summaryOnly: false,
       sourceId: null,
     });
-    expect(parseCliArgs(["scan", "--summary-only", "--source", "pilot-chain"])).toEqual({
+    expect(parseCliArgs(["scan", "--summary-only", "--source", "esselunga"])).toEqual({
       kind: "scan",
       dryRun: false,
       fixture: false,
       productFilter: null,
       summaryOnly: true,
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
     });
     expect(() => parseCliArgs(["scan", "--product"])).toThrow(/requires/);
     expect(() => parseCliArgs(["scan", "--source", "Bad Id"])).toThrow(/source id/);
@@ -84,17 +84,17 @@ describe("parseCliArgs", () => {
 
   it("parses source inspection and enable/disable commands", () => {
     expect(parseCliArgs(["source:list"])).toEqual({ kind: "source-list", sourceId: null });
-    expect(parseCliArgs(["source:list", "pilot-chain"])).toEqual({
+    expect(parseCliArgs(["source:list", "esselunga"])).toEqual({
       kind: "source-list",
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
     });
-    expect(parseCliArgs(["source:enable", "pilot-chain"])).toEqual({
+    expect(parseCliArgs(["source:enable", "esselunga"])).toEqual({
       kind: "source-enable",
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
     });
-    expect(parseCliArgs(["source:disable", "pilot-chain"])).toEqual({
+    expect(parseCliArgs(["source:disable", "esselunga"])).toEqual({
       kind: "source-disable",
-      sourceId: "pilot-chain",
+      sourceId: "esselunga",
     });
     expect(() => parseCliArgs(["source:enable"])).toThrow(/requires exactly one/);
   });

@@ -8,13 +8,13 @@ import {
 
 async function readJsonFixture(name: string): Promise<unknown> {
   const contents = await readFile(
-    new URL(`../../../../../fixtures/pilot-chain/${name}`, import.meta.url),
+    new URL(`../../../../../fixtures/esselunga/${name}`, import.meta.url),
     "utf8",
   );
   return JSON.parse(contents) as unknown;
 }
 
-describe("Pilot Chain structured schemas", () => {
+describe("esselunga structured schemas", () => {
   it("parses store records and maps coordinates to lat/lon", async () => {
     const stores = parseStoresResponse(await readJsonFixture("stores.json"));
 

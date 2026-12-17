@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PilotChainClient } from "./client.js";
+import { EsselungaClient } from "./client.js";
 import { isPathAllowedByRobots } from "./robots.js";
 
 describe("robots.txt evaluation", () => {
@@ -61,7 +61,7 @@ Allow: /services/private
   it("treats a missing robots.txt as allow", async () => {
     const fetchImpl: typeof fetch = async () =>
       new Response("not found", { status: 404 });
-    const client = new PilotChainClient({
+    const client = new EsselungaClient({
       baseUrl: "https://source.invalid",
       fetchImpl,
       minIntervalMs: 0,

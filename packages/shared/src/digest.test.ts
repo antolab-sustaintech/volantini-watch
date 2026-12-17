@@ -72,12 +72,12 @@ describe("renderDigest", () => {
         item({ matchId: "match-33cl", outcome: "needs_verification", rawTitle: "Prodotto 33 cl" }),
       ],
       "2026-12-15",
-      ["pilot-chain: partial"],
+      ["esselunga: partial"],
     );
 
     expect(drafts).toHaveLength(2);
     expect(drafts[0]?.text).toContain("Volantini Watch — 2026-12-15");
-    expect(drafts[0]?.text).toContain("Copertura fonti: pilot-chain: partial");
+    expect(drafts[0]?.text).toContain("Copertura fonti: esselunga: partial");
     expect(drafts[0]?.text).toContain("Prodotto 75 cl");
     expect(drafts[0]?.text).not.toContain("Prodotto 33 cl");
     expect(drafts[0]?.inlineKeyboard).toEqual([[

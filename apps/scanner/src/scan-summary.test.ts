@@ -4,7 +4,7 @@ import { operationalScanSummary } from "./scan-summary.js";
 describe("operationalScanSummary", () => {
   it("contains only operational metrics and fixed failure reasons", () => {
     const summary = operationalScanSummary({
-      source: "pilot-chain",
+      source: "esselunga",
       mode: "live-persist",
       stores: 6,
       publications: 10,
@@ -35,7 +35,7 @@ describe("operationalScanSummary", () => {
       errors: ["Sensitive source title and diagnostic detail"],
       sampleOffers: [{ rawTitle: "Sensitive offer title" }],
       sources: [{
-        sourceId: "pilot-chain",
+        sourceId: "esselunga",
         status: "scanned",
         stores: 6,
         publications: 10,
@@ -53,7 +53,7 @@ describe("operationalScanSummary", () => {
     } as Parameters<typeof operationalScanSummary>[0]);
 
     expect(summary).toEqual({
-      source: "pilot-chain",
+      source: "esselunga",
       mode: "live-persist",
       health: "partial",
       fatalReasons: ["Owner profile not found; run /start in the configured Telegram bot"],
@@ -81,7 +81,7 @@ describe("operationalScanSummary", () => {
         deliveryMs: 300,
       },
       sources: [{
-        sourceId: "pilot-chain",
+        sourceId: "esselunga",
         status: "scanned",
         health: "partial",
         fatalReasons: [],

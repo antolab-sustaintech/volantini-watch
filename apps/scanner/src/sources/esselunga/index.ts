@@ -1,7 +1,7 @@
 import type { SourceDefinition } from "../contract.js";
 import {
-  PILOT_CHAIN_REQUIRED_PATHS,
-  PilotChainAdapter,
+  ESSELUNGA_REQUIRED_PATHS,
+  EsselungaAdapter,
   type ConditionalOfferPage,
   type OfferPageRequest,
   type PublicationOffersRequest,
@@ -9,15 +9,15 @@ import {
 import {
   buildDigitalGridUrl,
   buildStorePublicationsUrl,
-  PilotChainClient,
-  PilotChainHttpError,
+  EsselungaClient,
+  EsselungaHttpError,
   VOLANTINI_WATCH_USER_AGENT,
   type ConditionalTextResult,
   type ConditionalValidators,
   type DigitalGridUrlParams,
-  type PilotChainClientOptions,
+  type EsselungaClientOptions,
 } from "./client.js";
-import { runPilotFixture } from "./fixture.js";
+import { runEsselungaFixture } from "./fixture.js";
 import {
   paginateOfferPages,
   type PaginatedOffers,
@@ -26,13 +26,13 @@ import {
 import {
   parsePublications,
   parseItalianValidity,
-  type PilotPublication,
+  type EsselungaPublication,
 } from "./publications.js";
 import {
-  PILOT_CHAIN_ENV_PREFIX,
-  pilotChainSettings,
-  pilotChainSourceId,
-  type PilotChainSettings,
+  ESSELUNGA_ENV_PREFIX,
+  esselungaSettings,
+  esselungaSourceId,
+  type EsselungaSettings,
 } from "./settings.js";
 
 export {
@@ -48,24 +48,24 @@ export {
   type DigitalGridResponse,
   type OfferItemError,
   type ParsedOfferPage,
-  type PilotStore,
+  type EsselungaStore,
   type StoreRecord,
 } from "./schemas.js";
 
 export {
-  PILOT_CHAIN_ENV_PREFIX,
-  pilotChainSettings,
-  pilotChainSourceId,
-  type PilotChainSettings,
+  ESSELUNGA_ENV_PREFIX,
+  esselungaSettings,
+  esselungaSourceId,
+  type EsselungaSettings,
 };
 
-export const pilotChainSource: SourceDefinition<PilotChainSettings> = {
-  sourceId: pilotChainSourceId,
-  envPrefix: PILOT_CHAIN_ENV_PREFIX,
-  requiredPaths: PILOT_CHAIN_REQUIRED_PATHS,
-  parseSettings: pilotChainSettings,
+export const esselungaSource: SourceDefinition<EsselungaSettings> = {
+  sourceId: esselungaSourceId,
+  envPrefix: ESSELUNGA_ENV_PREFIX,
+  requiredPaths: ESSELUNGA_REQUIRED_PATHS,
+  parseSettings: esselungaSettings,
   createAdapter: (settings) =>
-    new PilotChainAdapter({
+    new EsselungaAdapter({
       baseUrl: settings.baseUrl,
       minIntervalMs: settings.requestIntervalMs,
       maxRetries: 2,
@@ -74,12 +74,12 @@ export const pilotChainSource: SourceDefinition<PilotChainSettings> = {
       pageSize: settings.pageSize,
     }),
   createRobotsProbe: (baseUrl) =>
-    new PilotChainAdapter({ baseUrl, minIntervalMs: 1500, maxRetries: 1 }),
-  runFixture: runPilotFixture,
+    new EsselungaAdapter({ baseUrl, minIntervalMs: 1500, maxRetries: 1 }),
+  runFixture: runEsselungaFixture,
 };
 
 export {
-  PilotChainAdapter,
+  EsselungaAdapter,
   type ConditionalOfferPage,
   type OfferPageRequest,
   type PublicationOffersRequest,
@@ -87,13 +87,13 @@ export {
 export {
   buildDigitalGridUrl,
   buildStorePublicationsUrl,
-  PilotChainClient,
-  PilotChainHttpError,
+  EsselungaClient,
+  EsselungaHttpError,
   VOLANTINI_WATCH_USER_AGENT,
   type ConditionalTextResult,
   type ConditionalValidators,
   type DigitalGridUrlParams,
-  type PilotChainClientOptions,
+  type EsselungaClientOptions,
 };
 export {
   paginateOfferPages,
@@ -103,5 +103,5 @@ export {
 export {
   parsePublications,
   parseItalianValidity,
-  type PilotPublication,
+  type EsselungaPublication,
 };

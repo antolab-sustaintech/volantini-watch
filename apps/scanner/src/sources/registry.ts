@@ -1,6 +1,7 @@
 import type { SourceBootstrap } from "../config.js";
 import type { SourceAdapter, SourceDefinition } from "./contract.js";
-import { pilotChainSource } from "./pilot-chain/index.js";
+import { pennySource } from "./penny/index.js";
+import { esselungaSource } from "./esselunga/index.js";
 
 /** A type-erased registry entry; registry entries are added through defineSource. */
 export interface RegisteredSource {
@@ -35,7 +36,8 @@ export function defineSource<TSettings>(
 }
 
 const definitions: readonly RegisteredSource[] = [
-  defineSource(pilotChainSource),
+  defineSource(esselungaSource),
+  defineSource(pennySource),
 ];
 
 export function listSourceDefinitions(): readonly RegisteredSource[] {

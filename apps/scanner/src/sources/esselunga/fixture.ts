@@ -2,14 +2,14 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixturesDirectory } from "../../repo-root.js";
 import type { SourceFixtureResult } from "../contract.js";
-import { mapPilotOffer } from "./mapper.js";
+import { mapEsselungaOffer } from "./mapper.js";
 import { parsePublications } from "./publications.js";
 import { parseDigitalGridResponse, parseStoresResponse } from "./schemas.js";
 
 const FIXTURE_SOURCE = "https://source.invalid";
 
-export async function runPilotFixture(): Promise<SourceFixtureResult> {
-  const directory = resolve(fixturesDirectory, "pilot-chain");
+export async function runEsselungaFixture(): Promise<SourceFixtureResult> {
+  const directory = resolve(fixturesDirectory, "esselunga");
   const [storesJson, offersJson, publicationsHtml] = await Promise.all([
     readFile(`${directory}/stores.json`, "utf8"),
     readFile(`${directory}/offer-page.json`, "utf8"),
@@ -28,7 +28,7 @@ export async function runPilotFixture(): Promise<SourceFixtureResult> {
   for (const item of page.items) {
     try {
       offers.push(
-        mapPilotOffer(item, {
+        mapEsselungaOffer(item, {
           publicationId: "synthetic-publication-id",
           storeAbbrev: store.abbrev,
           storeId: "synthetic-store-id",

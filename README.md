@@ -46,12 +46,12 @@ Sources are disabled by default. After reviewing the endpoint policy, configure 
 
 ```sh
 pnpm source:list
-pnpm source:configure pilot-chain https://<reviewed-host> --name <supermarket>
-pnpm source:disable pilot-chain    # kill switch
-pnpm source:enable pilot-chain
+pnpm source:configure esselunga https://<reviewed-host> --name <supermarket>
+pnpm source:disable esselunga    # kill switch
+pnpm source:enable esselunga
 ```
 
-Each registered source is one isolated adapter plus one registry entry; the scanner iterates enabled sources with independent checks and failure isolation. A database-disabled or terms-prohibited source is never re-enabled by an environment flag. Optional Pilot Chain review limits include `PILOT_CHAIN_STORE_ABBREVS` and `PILOT_CHAIN_PROMOTION_IDS`. Do not commit `.env`.
+Each registered source is one isolated adapter plus one registry entry; the scanner iterates enabled sources with independent checks and failure isolation. A database-disabled or terms-prohibited source is never re-enabled by an environment flag. Optional `esselunga` review limits include `ESSELUNGA_STORE_ABBREVS` and `ESSELUNGA_PROMOTION_IDS`. Do not commit `.env`.
 
 For owner-only Telegram validation, also configure the Telegram variables and a public HTTPS `PUBLIC_APP_URL`, then follow [the bot setup](docs/bot.md). `pnpm telegram:set-webhook` registers only message/callback updates with the configured secret. Tests and fixture scans use mocks and need no Telegram credentials.
 

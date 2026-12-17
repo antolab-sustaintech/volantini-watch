@@ -48,7 +48,7 @@ export type AllStoresResponse = z.infer<typeof AllStoresResponseSchema>;
 export type DigitalGridItem = z.infer<typeof DigitalGridItemSchema>;
 export type DigitalGridResponse = z.infer<typeof DigitalGridResponseSchema>;
 
-export interface PilotStore {
+export interface EsselungaStore {
   abbrev: string;
   name: string;
   description: string | null;
@@ -77,7 +77,7 @@ export interface ParsedOfferPage {
   invalidItems: OfferItemError[];
 }
 
-export function parseStoresResponse(input: unknown): PilotStore[] {
+export function parseStoresResponse(input: unknown): EsselungaStore[] {
   return AllStoresResponseSchema.parse(input).stores.map((store) => ({
     abbrev: store.abbrev,
     name: store.name,

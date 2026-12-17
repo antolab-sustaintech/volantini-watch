@@ -1,6 +1,6 @@
 import { parse, type HTMLElement } from "node-html-parser";
 
-export interface PilotPublication {
+export interface EsselungaPublication {
   codPromo: string;
   title: string | null;
   startDate: string | null;
@@ -133,9 +133,9 @@ function digitalGridHref(element: HTMLElement): string | null {
 export function parsePublications(
   html: string,
   publicationPageUrl: string | URL,
-): PilotPublication[] {
+): EsselungaPublication[] {
   const document = parse(html);
-  const publications: PilotPublication[] = [];
+  const publications: EsselungaPublication[] = [];
 
   for (const element of document.querySelectorAll("[data-cod-promo]")) {
     const codPromo = element.getAttribute("data-cod-promo")?.trim();

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  PilotChainClient,
-  PilotChainHttpError,
+  EsselungaClient,
+  EsselungaHttpError,
   VOLANTINI_WATCH_USER_AGENT,
 } from "./client.js";
 
-describe("PilotChainClient", () => {
+describe("EsselungaClient", () => {
   it("uses an honest UA and retries 429 after Retry-After", async () => {
     const requests: Array<{ url: string; userAgent: string | null }> = [];
     let responseCount = 0;
@@ -25,7 +25,7 @@ describe("PilotChainClient", () => {
       }
       return Response.json({ status: "OK" });
     };
-    const client = new PilotChainClient({
+    const client = new EsselungaClient({
       baseUrl: "https://source.invalid",
       fetchImpl,
       minIntervalMs: 0,
@@ -53,7 +53,7 @@ describe("PilotChainClient", () => {
       calls += 1;
       return new Response("forbidden", { status: 403 });
     };
-    const client = new PilotChainClient({
+    const client = new EsselungaClient({
       baseUrl: "https://source.invalid",
       fetchImpl,
       minIntervalMs: 0,
@@ -64,16 +64,16 @@ describe("PilotChainClient", () => {
     });
 
     await expect(client.get("/private.json")).rejects.toMatchObject({
-      name: "PilotChainHttpError",
+      name: "EsselungaHttpError",
       status: 403,
-    } satisfies Partial<PilotChainHttpError>);
+    } satisfies Partial<EsselungaHttpError>);
     expect(calls).toBe(1);
   });
 
   it("uses conditional headers and treats 304 as an unchanged observation", async () => {
     let sentIfNoneMatch: string | null = null;
     let sentIfModifiedSince: string | null = null;
-    const client = new PilotChainClient({
+    const client = new EsselungaClient({
       baseUrl: "https://source.invalid",
       minIntervalMs: 0,
       fetchImpl: async (_input, init) => {
@@ -106,7 +106,7 @@ describe("PilotChainClient", () => {
     let now = 0;
     const sleeps: number[] = [];
     const fetchImpl: typeof fetch = async () => Response.json({ ok: true });
-    const client = new PilotChainClient({
+    const client = new EsselungaClient({
       baseUrl: "https://source.invalid",
       fetchImpl,
       minIntervalMs: 1_000,

@@ -71,7 +71,9 @@ export function calculatePromotion(input: PromotionInput): PromotionResult {
 
   switch (input.mechanicCode.trim().toUpperCase()) {
     case "M002":
-    case "M003": {
+    case "M003":
+    case "SINGLE_PROMO":
+    case "SINGLE_LOYALTY": {
       if (
         input.promotionalPriceCents === null ||
         input.paidQuantity !== 1 ||
@@ -83,6 +85,23 @@ export function calculatePromotion(input: PromotionInput): PromotionResult {
 
       return computedPromotion(
         input.promotionalPriceCents,
+        input.basePriceCents,
+        1,
+        1,
+      );
+    }
+    case "REGULAR": {
+      if (
+        input.promotionalPriceCents !== null ||
+        input.paidQuantity !== 1 ||
+        input.freeQuantity !== 0 ||
+        input.receivedQuantity !== 1
+      ) {
+        return uncomputedPromotion();
+      }
+
+      return computedPromotion(
+        input.basePriceCents,
         input.basePriceCents,
         1,
         1,

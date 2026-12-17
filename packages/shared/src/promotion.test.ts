@@ -73,6 +73,42 @@ describe("calculatePromotion M003", () => {
   });
 });
 
+describe("calculatePromotion generic single-item mechanics", () => {
+  it("supports regular non-promotional prices", () => {
+    expect(
+      calculatePromotion(input({
+        mechanicCode: "REGULAR",
+        promotionalPriceCents: null,
+      })),
+    ).toEqual({
+      effectiveTotalCents: 129,
+      originalTotalCents: 129,
+      paidQuantity: 1,
+      receivedQuantity: 1,
+      canComputeUnitPrice: true,
+    });
+  });
+
+  it("rejects a promotional price on the regular mechanic", () => {
+    expect(
+      calculatePromotion(input({ mechanicCode: "REGULAR" })),
+    ).toEqual(UNCOMPUTED);
+  });
+
+  it.each(["SINGLE_PROMO", "SINGLE_LOYALTY"])(
+    "supports %s single-item prices",
+    (mechanicCode) => {
+      expect(calculatePromotion(input({ mechanicCode }))).toEqual({
+        effectiveTotalCents: 99,
+        originalTotalCents: 129,
+        paidQuantity: 1,
+        receivedQuantity: 1,
+        canComputeUnitPrice: true,
+      });
+    },
+  );
+});
+
 describe("calculatePromotion M008", () => {
   const multibuy = input({
     mechanicCode: "M008",
