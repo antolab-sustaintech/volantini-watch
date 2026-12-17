@@ -1,6 +1,23 @@
 import type { ScanHealth } from "./scan-health.js";
 import type { ScanTimings } from "./run-scan.js";
 
+interface SourceSummaryForOperations {
+  sourceId: string;
+  status: string;
+  health: ScanHealth;
+  stores: number;
+  publications: number;
+  offers: number;
+  inserted: number;
+  seen: number;
+  rejected: number;
+  ignored: number;
+  unitPriced: number;
+  unchangedPublications: number;
+  fatalReasons: readonly string[];
+  errors: readonly string[];
+}
+
 interface SummaryForOperations {
   source: string;
   mode: string;
@@ -23,6 +40,24 @@ interface SummaryForOperations {
   health: ScanHealth;
   fatalReasons: readonly string[];
   errors: readonly string[];
+  sources: readonly SourceSummaryForOperations[];
+}
+
+export interface OperationalSourceSummary {
+  sourceId: string;
+  status: string;
+  health: ScanHealth;
+  fatalReasons: string[];
+  errorCount: number;
+  stores: number;
+  publications: number;
+  offers: number;
+  inserted: number;
+  seen: number;
+  rejected: number;
+  ignored: number;
+  unitPriced: number;
+  unchangedPublications: number;
 }
 
 export interface OperationalScanSummary {
@@ -47,6 +82,7 @@ export interface OperationalScanSummary {
   digestCreated: boolean;
   messagesSent: number;
   messagesPending: number;
+  sources: OperationalSourceSummary[];
 }
 
 /**
@@ -76,5 +112,21 @@ export function operationalScanSummary(summary: SummaryForOperations): Operation
     messagesSent: summary.messagesSent,
     messagesPending: summary.messagesPending,
     timings: { ...summary.timings },
+    sources: summary.sources.map((source) => ({
+      sourceId: source.sourceId,
+      status: source.status,
+      health: source.health,
+      fatalReasons: [...source.fatalReasons],
+      errorCount: source.errors.length,
+      stores: source.stores,
+      publications: source.publications,
+      offers: source.offers,
+      inserted: source.inserted,
+      seen: source.seen,
+      rejected: source.rejected,
+      ignored: source.ignored,
+      unitPriced: source.unitPriced,
+      unchangedPublications: source.unchangedPublications,
+    })),
   };
 }

@@ -5,9 +5,9 @@ import {
   parseQuantity,
   type ParsedQuantity,
 } from "@volantini-watch/shared";
-import type { OfferRecord } from "./db/repository.js";
-import { pilotSourceId } from "./config.js";
-import type { DigitalGridItem } from "./sources/pilot-chain/index.js";
+import type { OfferRecord } from "../../db/repository.js";
+import type { DigitalGridItem } from "./schemas.js";
+import { pilotChainSourceId } from "./settings.js";
 
 function first(values: string[]): string | null {
   const value = values[0]?.trim();
@@ -93,7 +93,7 @@ export function mapPilotOffer(
   const condition = first(item.promozioni_desMeccanica);
   const conditions = condition ? [condition] : [];
   const offerKey = canonicalOfferIdentity({
-    sourceId: pilotSourceId,
+    sourceId: pilotChainSourceId,
     storeId: context.storeAbbrev,
     productCode: item.code,
     channel: "in_store",

@@ -1,13 +1,24 @@
 import type { Sql } from "postgres";
-import { configureSource, ensureSource } from "./db/repository.js";
-import { pilotSourceId, type SourceTermsStatus } from "./config.js";
-import { PilotChainAdapter } from "./sources/pilot-chain/index.js";
+import {
+  configureSource,
+  ensureSource,
+  listSourceConfigs,
+  readSourceConfig,
+  setSourceEnabled,
+} from "./db/repository.js";
+import {
+  isSourceScanEnabled,
+  normalizeSourceOrigin,
+  type StoredSourceConfig,
+  type SourceTermsStatus,
+} from "./config.js";
+import {
+  getSourceDefinition,
+  listSourceDefinitions,
+  resolveSourceDefinition,
+} from "./sources/registry.js";
 
-/** Paths the adapter needs before it can scan anything. */
-const REQUIRED_PATHS = [
-  "/services/istituzionale35/all-stores.json",
-  "/it-it/promozioni/volantini.html",
-] as const;
+export { normalizeSourceOrigin };
 
 export interface SourceConfigurationResult {
   sourceId: string;
@@ -17,44 +28,116 @@ export interface SourceConfigurationResult {
   checkedPaths: string[];
 }
 
-/** Accepts a plain HTTPS origin; rejects credentials, paths, queries, and fragments. */
-export function normalizeSourceOrigin(rawUrl: string): string {
-  const trimmed = rawUrl.trim().replace(/\/$/, "");
-  if (!trimmed) throw new Error("A source URL is required");
-  const parsed = new URL(trimmed);
-  if (parsed.protocol !== "https:") throw new Error("The source URL must use https");
-  if (parsed.username || parsed.password) throw new Error("The source URL must not contain credentials");
-  if (parsed.search || parsed.hash) throw new Error("The source URL must not contain a query or fragment");
-  if (parsed.pathname !== "/") throw new Error("Provide only the origin, without a path");
-  return parsed.origin;
+export interface SourceInspectionRow {
+  sourceId: string;
+  registered: boolean;
+  configured: boolean;
+  baseUrl: string | null;
+  termsStatus: SourceTermsStatus | null;
+  termsReviewedAt: Date | null;
+  displayName: string | null;
+  enabled: boolean;
+  scanActive: boolean;
+  requiredPaths: string[];
 }
 
 /**
- * Persist the reviewed source host once, after checking the paths the adapter
- * needs. The command can verify robots.txt; it cannot decide whether automated
- * collection is permitted, so `termsStatus` is only `reviewed` when the operator
- * asserts it explicitly.
+ * Persist the reviewed host for one registered source after checking the exact
+ * paths that adapter declares it needs. The command verifies robots.txt; it
+ * cannot judge whether automated collection is permitted, so `termsStatus` is
+ * only `reviewed` when the operator asserts it explicitly.
  */
-export async function configurePilotSource(
+export async function configureRegisteredSource(
   sql: Sql,
-  rawUrl: string,
-  options: { reviewed: boolean; displayName?: string | null },
+  input: {
+    sourceId: string | null;
+    url: string;
+    reviewed: boolean;
+    displayName?: string | null;
+  },
 ): Promise<SourceConfigurationResult> {
-  const baseUrl = normalizeSourceOrigin(rawUrl);
-  const adapter = new PilotChainAdapter({ baseUrl, minIntervalMs: 1500, maxRetries: 1 });
+  const definition = resolveSourceDefinition(input.sourceId);
+  const baseUrl = normalizeSourceOrigin(input.url);
+  const probe = definition.createRobotsProbe(baseUrl);
   const checkedPaths: string[] = [];
-  for (const path of REQUIRED_PATHS) {
-    await adapter.assertPublicPathAllowed(path);
+  for (const path of definition.requiredPaths) {
+    await probe.assertPublicPathAllowed(path);
     checkedPaths.push(path);
   }
-  const termsStatus: SourceTermsStatus = options.reviewed ? "reviewed" : "terms_not_found";
-  await ensureSource(sql, pilotSourceId);
+  const termsStatus: SourceTermsStatus = input.reviewed ? "reviewed" : "terms_not_found";
+  await ensureSource(sql, definition.sourceId);
   await configureSource(sql, {
-    sourceId: pilotSourceId,
+    sourceId: definition.sourceId,
     baseUrl,
     termsStatus,
     enabled: true,
-    displayName: options.displayName?.trim() || null,
+    displayName: input.displayName?.trim() || null,
   });
-  return { sourceId: pilotSourceId, baseUrl, termsStatus, enabled: true, checkedPaths };
+  return {
+    sourceId: definition.sourceId,
+    baseUrl,
+    termsStatus,
+    enabled: true,
+    checkedPaths,
+  };
+}
+
+export async function setRegisteredSourceEnabled(
+  sql: Sql,
+  sourceId: string,
+  enabled: boolean,
+): Promise<{ sourceId: string; enabled: boolean }> {
+  const definition = getSourceDefinition(sourceId);
+  if (enabled) {
+    const current = await readSourceConfig(sql, definition.sourceId);
+    if (!current || !current.baseUrl) {
+      throw new Error(
+        `Source ${definition.sourceId} is not configured; run \`pnpm source:configure ${definition.sourceId} <https origin>\` first`,
+      );
+    }
+    if (current.termsStatus === "prohibited") {
+      throw new Error("Source terms prohibit automated collection; the source cannot be enabled");
+    }
+  } else {
+    await ensureSource(sql, definition.sourceId);
+  }
+  await setSourceEnabled(sql, definition.sourceId, enabled);
+  return { sourceId: definition.sourceId, enabled };
+}
+
+export async function inspectSources(
+  sql: Sql,
+  env: NodeJS.ProcessEnv = process.env,
+  sourceFilter?: string | null,
+): Promise<SourceInspectionRow[]> {
+  const definitions = listSourceDefinitions();
+  if (sourceFilter) getSourceDefinition(sourceFilter);
+  const configured = new Map<string, StoredSourceConfig>(
+    (await listSourceConfigs(sql)).map((row) => [row.sourceId, row]),
+  );
+  const ids = new Set<string>([
+    ...configured.keys(),
+    ...definitions.map((definition) => definition.sourceId),
+  ]);
+  const rows: SourceInspectionRow[] = [];
+  for (const sourceId of [...ids].sort()) {
+    if (sourceFilter && sourceId !== sourceFilter) continue;
+    const definition = definitions.find((entry) => entry.sourceId === sourceId) ?? null;
+    const config = configured.get(sourceId) ?? null;
+    rows.push({
+      sourceId,
+      registered: definition !== null,
+      configured: config !== null,
+      baseUrl: config?.baseUrl ?? null,
+      termsStatus: config?.termsStatus ?? null,
+      termsReviewedAt: config?.termsReviewedAt ?? null,
+      displayName: config?.displayName ?? null,
+      enabled: config?.enabled ?? false,
+      scanActive: definition
+        ? isSourceScanEnabled(env, config, definition.envPrefix)
+        : false,
+      requiredPaths: definition ? [...definition.requiredPaths] : [],
+    });
+  }
+  return rows;
 }

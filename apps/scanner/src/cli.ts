@@ -3,7 +3,11 @@ import { parseCliArgs } from "./cli-args.js";
 import { loadLocalEnv } from "./config.js";
 import { databaseUrlFromEnvironment, migrateFromEnvironment } from "./db/migrate.js";
 import { importCapCsvFile } from "./db/cap-import.js";
-import { configurePilotSource } from "./source-config.js";
+import {
+  configureRegisteredSource,
+  inspectSources,
+  setRegisteredSourceEnabled,
+} from "./source-config.js";
 import { runScan } from "./run-scan.js";
 import { scanExitCode } from "./scan-health.js";
 import { operationalScanSummary } from "./scan-summary.js";
@@ -19,6 +23,7 @@ async function main(): Promise<void> {
         dryRun: command.dryRun,
         fixture: command.fixture,
         productFilter: command.productFilter,
+        sourceId: command.sourceId,
       });
       const output = command.summaryOnly ? operationalScanSummary(summary) : summary;
       console.log(JSON.stringify(output, null, 2));
@@ -43,10 +48,36 @@ async function main(): Promise<void> {
     case "source-configure": {
       const sql = postgres(databaseUrlFromEnvironment(), { max: 1, prepare: false });
       try {
-        const result = await configurePilotSource(sql, command.url, {
+        const result = await configureRegisteredSource(sql, {
+          sourceId: command.sourceId,
+          url: command.url,
           reviewed: command.reviewed,
           displayName: command.displayName,
         });
+        console.log(JSON.stringify(result, null, 2));
+      } finally {
+        await sql.end();
+      }
+      return;
+    }
+    case "source-list": {
+      const sql = postgres(databaseUrlFromEnvironment(), { max: 1, prepare: false });
+      try {
+        console.log(JSON.stringify(await inspectSources(sql, process.env, command.sourceId), null, 2));
+      } finally {
+        await sql.end();
+      }
+      return;
+    }
+    case "source-enable":
+    case "source-disable": {
+      const sql = postgres(databaseUrlFromEnvironment(), { max: 1, prepare: false });
+      try {
+        const result = await setRegisteredSourceEnabled(
+          sql,
+          command.sourceId,
+          command.kind === "source-enable",
+        );
         console.log(JSON.stringify(result, null, 2));
       } finally {
         await sql.end();

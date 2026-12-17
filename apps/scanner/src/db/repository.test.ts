@@ -2,6 +2,15 @@ import { randomUUID } from "node:crypto";
 import postgres, { type Sql } from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { migrateDatabase } from "./migrate.js";
+import { runScan } from "../run-scan.js";
+import type {
+  CollectPublicationInput,
+  PublicationCollection,
+  SourceAdapter,
+  SourcePublication,
+  SourceStore,
+} from "../sources/contract.js";
+import type { RegisteredSource } from "../sources/registry.js";
 import {
   configureSource,
   ensureSource,
@@ -11,6 +20,7 @@ import {
   recordOffer,
   recordOffers,
   savePublicationContent,
+  setSourceEnabled,
   startSourceCheck,
   touchPublicationOffers,
   upsertPublication,
@@ -39,7 +49,7 @@ function publicationContent(
     publicationId: publication,
     parserVersion: "parser-v1",
     contentHash: hash,
-    itemFound: accepted,
+    sourceItemCount: accepted,
     acceptedCount: accepted,
     rejectedCount: 0,
     ignoredCount: 0,
@@ -173,7 +183,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
       publicationId,
       parserVersion: "parser-v1",
       contentHash: "combined-hash",
-      itemFound: 2,
+      sourceItemCount: 2,
       acceptedCount: 2,
       rejectedCount: 0,
       ignoredCount: 1,
@@ -198,7 +208,7 @@ describeDatabase("PostgreSQL repository idempotency", () => {
       publicationId,
       parserVersion: "parser-v1",
       contentHash: "new-hash",
-      itemFound: 1,
+      sourceItemCount: 1,
       acceptedCount: 1,
       rejectedCount: 0,
       ignoredCount: 0,
@@ -509,6 +519,314 @@ describeDatabase("PostgreSQL repository idempotency", () => {
       select display_name from sources where id = 'pilot-chain'
     `;
     expect(preserved?.display_name).toBe("Synthetic market");
+  });
+
+  it("persists two full scans idempotently, skips unchanged content, and quarantines invalid items", async () => {
+    const sourceId = "fake-persistent";
+    await configureSource(sql, {
+      sourceId,
+      baseUrl: "https://source.invalid",
+      termsStatus: "reviewed",
+      enabled: true,
+      displayName: "Synthetic market",
+    });
+    const [owner] = await sql<{ id: string }[]>`
+      insert into profiles (telegram_user_id, telegram_chat_id)
+      values ('999999999', '999999999') returning id
+    `;
+    expect(owner).toBeDefined();
+
+    const fakeStore: SourceStore = {
+      externalId: "SYNTH-STORE",
+      name: "Synthetic store",
+      description: null,
+      city: "Synthetic city",
+      province: "AA",
+      cap: "00000",
+      lat: 45,
+      lon: 9,
+      isClosed: false,
+    };
+    const fakePublication: SourcePublication = {
+      externalId: "SYNTH-PUB",
+      slug: "synth-pub",
+      title: "Synthetic publication",
+      sourceUrl: "https://source.invalid/publications/synth",
+      validFrom: "2027-01-07",
+      validTo: "2027-01-13",
+    };
+    const adapter: SourceAdapter = {
+      sourceId,
+      requiredPaths: [],
+      assertPublicPathAllowed: async () => undefined,
+      listStores: async () => [fakeStore],
+      selectStores: () => [fakeStore],
+      listPublications: async () => [fakePublication],
+      collectPublication: async (input): Promise<PublicationCollection> => {
+        const existing = input.existing;
+        if (existing) {
+          return {
+            unchanged: true,
+            sourceFetchMs: 1,
+            offerMappingMs: 0,
+            content: existing,
+          };
+        }
+        return {
+          unchanged: false,
+          parserVersion: "fake-v1",
+          sourceFetchMs: 1,
+          offerMappingMs: 1,
+          snapshot: {
+            sourceItemCount: 2,
+            acceptedCount: 1,
+            rejectedCount: 1,
+            ignoredCount: 0,
+            pageCount: 1,
+            contentHash: "fake-content-hash",
+            pages: [{ contentHash: "fake-page", etag: "\"fake\"", lastModified: null }],
+            offers: [{
+              publicationId: input.context.publicationId,
+              storeId: input.context.storeId,
+              sourceOfferId: "synthetic-offer",
+              productCode: "SYN0001",
+              rawTitle: "Synthetic pasta 500 g",
+              basePriceCents: 120,
+              promoPriceCents: 90,
+              effectiveTotalPriceCents: 90,
+              originalTotalPriceCents: 120,
+              effectiveUnitPrice: 1.8,
+              unitPriceUnit: "eur_per_kg",
+              quantity: 500,
+              quantityUnit: "g",
+              packCount: 1,
+              totalBaseQuantity: 500,
+              mechanicCode: "M002",
+              paidQuantity: 1,
+              receivedQuantity: 1,
+              isOrganic: false,
+              isWholemeal: false,
+              conditions: [],
+              validFrom: "2027-01-07",
+              validTo: "2027-01-13",
+              offerKey: "synthetic-offer-key",
+            }],
+            errors: ["Invalid item on page 1, index 2: title: Required"],
+          },
+        };
+      },
+    };
+    const definition: RegisteredSource = {
+      sourceId,
+      envPrefix: "FAKE_PERSISTENT",
+      requiredPaths: [],
+      createAdapter: () => adapter,
+      createRobotsProbe: () => ({ assertPublicPathAllowed: async () => undefined }),
+    };
+    const env: NodeJS.ProcessEnv = {
+      DATABASE_URL: testUrl,
+      OWNER_TELEGRAM_ID: "999999999",
+      TELEGRAM_BOT_TOKEN: "",
+    };
+    const previousToken = process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    try {
+      const first = await runScan({
+        dryRun: false,
+        fixture: false,
+        env,
+        sourceDefinitions: [definition],
+      });
+      expect(first).toMatchObject({
+        mode: "live-persist",
+        stores: 1,
+        publications: 1,
+        offers: 1,
+        inserted: 1,
+        seen: 0,
+        rejected: 1,
+        unchangedPublications: 0,
+        health: "partial",
+      });
+      expect(first.sources[0]).toMatchObject({ sourceId, status: "scanned" });
+
+      const second = await runScan({
+        dryRun: false,
+        fixture: false,
+        env,
+        sourceDefinitions: [definition],
+      });
+      expect(second).toMatchObject({
+        mode: "live-persist",
+        stores: 1,
+        publications: 1,
+        offers: 1,
+        inserted: 0,
+        seen: 1,
+        rejected: 1,
+        unchangedPublications: 1,
+        health: "partial",
+      });
+      expect(second.sources[0]).toMatchObject({ sourceId, status: "scanned" });
+
+      const [offerCount] = await sql<{ count: number }[]>`select count(*)::int as count from offers`;
+      const [contentCount] = await sql<{ count: number }[]>`
+        select count(*)::int as count from publication_contents
+      `;
+      const runs = await sql<{ status: string }[]>`
+        select status from publication_runs order by status
+      `;
+      expect(offerCount?.count).toBe(1);
+      expect(contentCount?.count).toBe(1);
+      expect(runs.map((row) => row.status)).toEqual(["partial", "partial"]);
+    } finally {
+      if (previousToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = previousToken;
+    }
+  });
+
+  it("isolates a failing source, and disabled or prohibited sources make zero requests", async () => {
+    const stores: SourceStore[] = [{
+      externalId: "SYNTH-STORE",
+      name: "Synthetic store",
+      description: null,
+      city: "Synthetic city",
+      province: "AA",
+      cap: "00000",
+      lat: 45,
+      lon: 9,
+      isClosed: false,
+    }];
+    const publication: SourcePublication = {
+      externalId: "SYNTH-PUB",
+      slug: "synth-pub",
+      title: "Synthetic publication",
+      sourceUrl: "https://source.invalid/publications/synth",
+      validFrom: "2027-01-07",
+      validTo: "2027-01-13",
+    };
+    const makeAdapter = (sourceId: string): SourceAdapter => ({
+      sourceId,
+      requiredPaths: [],
+      assertPublicPathAllowed: async () => undefined,
+      listStores: async () => stores,
+      selectStores: () => stores,
+      listPublications: async () => [publication],
+      collectPublication: async (input: CollectPublicationInput): Promise<PublicationCollection> => ({
+        unchanged: false,
+        parserVersion: "fake-v1",
+        sourceFetchMs: 0,
+        offerMappingMs: 0,
+        snapshot: {
+          sourceItemCount: 1,
+          acceptedCount: 1,
+          rejectedCount: 0,
+          ignoredCount: 0,
+          pageCount: 1,
+          contentHash: "hash",
+          pages: [{ contentHash: "page", etag: null, lastModified: null }],
+          offers: [{
+            publicationId: input.context.publicationId,
+            storeId: input.context.storeId,
+            sourceOfferId: "synthetic-offer",
+            productCode: "SYN0001",
+            rawTitle: "Synthetic pasta 500 g",
+            basePriceCents: 120,
+            promoPriceCents: null,
+            effectiveTotalPriceCents: null,
+            originalTotalPriceCents: null,
+            effectiveUnitPrice: null,
+            unitPriceUnit: null,
+            quantity: 500,
+            quantityUnit: "g",
+            packCount: 1,
+            totalBaseQuantity: 500,
+            mechanicCode: "UNKNOWN",
+            paidQuantity: null,
+            receivedQuantity: null,
+            isOrganic: null,
+            isWholemeal: null,
+            conditions: [],
+            validFrom: "2027-01-07",
+            validTo: "2027-01-13",
+            offerKey: "synthetic-offer-key",
+          }],
+          errors: [],
+        },
+      }),
+    });
+
+    for (const [sourceId, enabled, termsStatus] of [
+      ["test-ok", true, "reviewed"],
+      ["test-fail", true, "reviewed"],
+      ["test-disabled", true, "reviewed"],
+      ["test-prohibited", true, "prohibited"],
+    ] as const) {
+      await configureSource(sql, {
+        sourceId,
+        baseUrl: "https://source.invalid",
+        termsStatus,
+        enabled,
+      });
+    }
+    await setSourceEnabled(sql, "test-disabled", false);
+
+    const createCalls = new Map<string, number>();
+    const defineFake = (
+      sourceId: string,
+      adapterFactory: (id: string) => SourceAdapter,
+    ): RegisteredSource => ({
+      sourceId,
+      envPrefix: sourceId.toUpperCase().replace(/[^A-Z0-9]/g, "_"),
+      requiredPaths: [],
+      createAdapter: () => {
+        createCalls.set(sourceId, (createCalls.get(sourceId) ?? 0) + 1);
+        return adapterFactory(sourceId);
+      },
+      createRobotsProbe: () => ({ assertPublicPathAllowed: async () => undefined }),
+    });
+
+    const okDefinition = defineFake("test-ok", makeAdapter);
+    const failDefinition = defineFake("test-fail", (sourceId) => ({
+      ...makeAdapter(sourceId),
+      listStores: async () => {
+        throw new Error("synthetic blocked source");
+      },
+    }));
+    const disabledDefinition = defineFake("test-disabled", makeAdapter);
+    const prohibitedDefinition = defineFake("test-prohibited", makeAdapter);
+
+    const env: NodeJS.ProcessEnv = { DATABASE_URL: testUrl };
+    const summary = await runScan({
+      dryRun: true,
+      fixture: false,
+      env,
+      sourceDefinitions: [
+        okDefinition,
+        failDefinition,
+        disabledDefinition,
+        prohibitedDefinition,
+      ],
+    });
+
+    expect(createCalls.get("test-ok")).toBe(1);
+    expect(createCalls.get("test-fail")).toBe(1);
+    expect(createCalls.get("test-disabled")).toBeUndefined();
+    expect(createCalls.get("test-prohibited")).toBeUndefined();
+    expect(summary.sources.map((source) => source.sourceId).sort()).toEqual([
+      "test-fail",
+      "test-ok",
+    ]);
+    expect(summary.sources.find((source) => source.sourceId === "test-ok")).toMatchObject({
+      status: "scanned",
+      offers: 1,
+    });
+    expect(summary.sources.find((source) => source.sourceId === "test-fail")).toMatchObject({
+      status: "failed",
+      health: "failed",
+    });
+    expect(summary.health).toBe("partial");
+    expect(summary.fatalReasons).toEqual([]);
   });
 
   it("enables RLS without creating public policies", async () => {

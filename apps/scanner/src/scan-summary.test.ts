@@ -34,6 +34,22 @@ describe("operationalScanSummary", () => {
       fatalReasons: ["Owner profile not found; run /start in the configured Telegram bot"],
       errors: ["Sensitive source title and diagnostic detail"],
       sampleOffers: [{ rawTitle: "Sensitive offer title" }],
+      sources: [{
+        sourceId: "pilot-chain",
+        status: "scanned",
+        stores: 6,
+        publications: 10,
+        offers: 4_051,
+        inserted: 12,
+        seen: 4_039,
+        rejected: 2,
+        ignored: 1,
+        unitPriced: 710,
+        unchangedPublications: 8,
+        health: "partial",
+        fatalReasons: [],
+        errors: ["Sensitive source title and diagnostic detail"],
+      }],
     } as Parameters<typeof operationalScanSummary>[0]);
 
     expect(summary).toEqual({
@@ -64,12 +80,28 @@ describe("operationalScanSummary", () => {
         matchingMs: 45,
         deliveryMs: 300,
       },
+      sources: [{
+        sourceId: "pilot-chain",
+        status: "scanned",
+        health: "partial",
+        fatalReasons: [],
+        errorCount: 1,
+        stores: 6,
+        publications: 10,
+        offers: 4_051,
+        inserted: 12,
+        seen: 4_039,
+        rejected: 2,
+        ignored: 1,
+        unitPriced: 710,
+        unchangedPublications: 8,
+      }],
     });
     const serialized = JSON.stringify(summary);
     expect(serialized).not.toContain("Sensitive");
     expect(serialized).not.toContain("Private watch");
     expect(serialized).not.toContain("sampleOffers");
     expect(serialized).not.toContain("productQuery");
-    expect(serialized).not.toContain("errors");
+    expect(serialized).not.toContain('"errors"');
   });
 });

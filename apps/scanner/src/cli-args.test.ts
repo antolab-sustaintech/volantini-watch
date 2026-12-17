@@ -9,6 +9,7 @@ describe("parseCliArgs", () => {
       fixture: false,
       productFilter: null,
       summaryOnly: false,
+      sourceId: null,
     });
     expect(parseCliArgs(["scan", "--dry", "--fixture", "--product", "fusilli"])).toEqual({
       kind: "scan",
@@ -16,15 +17,18 @@ describe("parseCliArgs", () => {
       fixture: true,
       productFilter: "fusilli",
       summaryOnly: false,
+      sourceId: null,
     });
-    expect(parseCliArgs(["scan", "--summary-only"])).toEqual({
+    expect(parseCliArgs(["scan", "--summary-only", "--source", "pilot-chain"])).toEqual({
       kind: "scan",
       dryRun: false,
       fixture: false,
       productFilter: null,
       summaryOnly: true,
+      sourceId: "pilot-chain",
     });
     expect(() => parseCliArgs(["scan", "--product"])).toThrow(/requires/);
+    expect(() => parseCliArgs(["scan", "--source", "Bad Id"])).toThrow(/source id/);
   });
 
   it("parses database commands and rejects unknown arguments", () => {
@@ -41,6 +45,7 @@ describe("parseCliArgs", () => {
   it("parses the reviewed source bootstrap", () => {
     expect(parseCliArgs(["source:configure", "https://source.invalid"])).toEqual({
       kind: "source-configure",
+      sourceId: null,
       url: "https://source.invalid",
       reviewed: false,
       displayName: null,
@@ -53,12 +58,44 @@ describe("parseCliArgs", () => {
       "  Synthetic market  ",
     ])).toEqual({
       kind: "source-configure",
+      sourceId: null,
       url: "https://source.invalid",
       reviewed: true,
       displayName: "Synthetic market",
     });
+    expect(parseCliArgs([
+      "source:configure",
+      "example-chain",
+      "https://source.invalid",
+      "--reviewed",
+    ])).toEqual({
+      kind: "source-configure",
+      sourceId: "example-chain",
+      url: "https://source.invalid",
+      reviewed: true,
+      displayName: null,
+    });
+    expect(parseCliArgs(["source:configure", "https://source.invalid", "--source", "example-chain"]))
+      .toMatchObject({ kind: "source-configure", sourceId: "example-chain" });
     expect(() => parseCliArgs(["source:configure"])).toThrow(/requires the reviewed source URL/);
     expect(() => parseCliArgs(["source:configure", "https://source.invalid", "--name"]))
       .toThrow(/requires a non-empty supermarket name/);
+  });
+
+  it("parses source inspection and enable/disable commands", () => {
+    expect(parseCliArgs(["source:list"])).toEqual({ kind: "source-list", sourceId: null });
+    expect(parseCliArgs(["source:list", "pilot-chain"])).toEqual({
+      kind: "source-list",
+      sourceId: "pilot-chain",
+    });
+    expect(parseCliArgs(["source:enable", "pilot-chain"])).toEqual({
+      kind: "source-enable",
+      sourceId: "pilot-chain",
+    });
+    expect(parseCliArgs(["source:disable", "pilot-chain"])).toEqual({
+      kind: "source-disable",
+      sourceId: "pilot-chain",
+    });
+    expect(() => parseCliArgs(["source:enable"])).toThrow(/requires exactly one/);
   });
 });

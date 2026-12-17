@@ -1,10 +1,10 @@
 import { haversineDistanceKm } from "@volantini-watch/shared";
 
 export interface ScanStore {
-  readonly abbrev: string;
+  readonly externalId: string;
   readonly lat: number;
   readonly lon: number;
-  readonly closed: boolean;
+  readonly isClosed: boolean;
 }
 
 export interface ScanLocation {
@@ -21,12 +21,13 @@ export interface ScanLocation {
  * closed stores are dropped, `anywhere` watches admit every open store, and
  * default/custom watches admit stores inside their radius. Unknown coordinates
  * never match, so a missing CAP fails visibly instead of scanning the country.
+ * Adapters may still apply an explicit per-source override before this helper.
  */
 export function selectStoresToScan(
   stores: readonly ScanStore[],
   locations: readonly ScanLocation[],
 ): ScanStore[] {
-  const open = stores.filter((store) => !store.closed);
+  const open = stores.filter((store) => !store.isClosed);
   const anywhere = locations.some((location) => location.anywhere);
   const selected = anywhere
     ? open
@@ -45,9 +46,9 @@ export function selectStoresToScan(
   const seen = new Set<string>();
   return selected
     .filter((store) => {
-      if (seen.has(store.abbrev)) return false;
-      seen.add(store.abbrev);
+      if (seen.has(store.externalId)) return false;
+      seen.add(store.externalId);
       return true;
     })
-    .sort((left, right) => left.abbrev.localeCompare(right.abbrev));
+    .sort((left, right) => left.externalId.localeCompare(right.externalId));
 }

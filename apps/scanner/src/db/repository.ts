@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from "postgres";
-import type { SourceBootstrap } from "../config.js";
+import type { SourceBootstrap, StoredSourceConfig } from "../config.js";
 import type {
   StoredContentPage,
   StoredPublicationContent,
@@ -112,6 +112,29 @@ export async function readSourceConfig(
   return { baseUrl: row.base_url, enabled: row.enabled, termsStatus: row.terms_status };
 }
 
+export async function listSourceConfigs(sql: Sql): Promise<StoredSourceConfig[]> {
+  const rows = await sql<{
+    id: string;
+    base_url: string | null;
+    enabled: boolean;
+    terms_status: SourceBootstrap["termsStatus"];
+    display_name: string | null;
+    terms_reviewed_at: Date | null;
+  }[]>`
+    select id, base_url, enabled, terms_status, display_name, terms_reviewed_at
+    from sources
+    order by id
+  `;
+  return rows.map((row) => ({
+    sourceId: row.id,
+    baseUrl: row.base_url,
+    enabled: row.enabled,
+    termsStatus: row.terms_status,
+    displayName: row.display_name,
+    termsReviewedAt: row.terms_reviewed_at,
+  }));
+}
+
 export async function configureSource(
   sql: Sql,
   input: {
@@ -220,7 +243,7 @@ export async function readPublicationContent(
     publicationId: row.publication_id,
     parserVersion: row.parser_version,
     contentHash: row.content_hash,
-    itemFound: row.item_found,
+    sourceItemCount: row.item_found,
     acceptedCount: row.accepted_count,
     rejectedCount: row.rejected_count,
     ignoredCount: row.ignored_count,
@@ -243,7 +266,7 @@ async function savePublicationContentInTransaction(
       publication_id, parser_version, content_hash, item_found, accepted_count,
       rejected_count, ignored_count, page_count
     ) values (
-      ${input.publicationId}, ${input.parserVersion}, ${input.contentHash}, ${input.itemFound},
+      ${input.publicationId}, ${input.parserVersion}, ${input.contentHash}, ${input.sourceItemCount},
       ${input.acceptedCount}, ${input.rejectedCount}, ${input.ignoredCount}, ${input.pageCount}
     )
     on conflict (publication_id) do update set

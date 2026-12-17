@@ -44,6 +44,8 @@ Each milestone must produce a usable, verifiable increment. Do not build both ca
 
 ## M3 — Secondary Chain as the second adapter
 
+Current note (2026-12-17): the `carrefour` source attempt is blocked by an access-control challenge on its required `/robots.txt` request and remains unimplemented/unconfigured. Alternative candidates D/E in `docs/sources.md` are the next promising options; choose one only after terms, robots, store, publication, offer, and scope validation.
+
 - Resolve the supported public store/region selection flow before enabling the adapter.
 - Refresh Secondary Chain store metadata from public store pages.
 - Extract current publications from the public viewer/PDF using page batches and source-page references.

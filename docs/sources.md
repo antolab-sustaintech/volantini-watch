@@ -30,34 +30,61 @@ If terms clearly prohibit the intended automated collection, the adapter remains
 - Remains non-public and non-commercial, with an independent kill switch.
 - Rechecks terms/robots before production use, adding friends, or expanding endpoint coverage.
 
-## Adding a source
+## Source framework and commands
 
-Two different situations; do not confuse them.
+Each registered source is one isolated adapter plus one entry in `apps/scanner/src/sources/registry.ts`. The scanner iterates enabled sources and keeps an independent source check, coverage record, request pacing, and failure boundary for each one. One source failing or being blocked never stops another source or pending digest deliveries. Adding a chain does not require changes to matching, digest, bot, or scheduled-workflow code.
+
+Operator inspection and configuration are available without SQL:
+
+```sh
+pnpm source:list                                   # registered + persisted state, paths, active flag
+pnpm source:list <source-id>
+pnpm source:configure <source-id> <https origin> [--reviewed] [--name <supermarket>]
+pnpm source:enable <source-id>
+pnpm source:disable <source-id>
+```
+
+For backward compatibility, `pnpm source:configure <https origin>` without a source id targets the original registered source. Configuration validates a plain HTTPS origin, checks the adapter's required paths against that origin's `/robots.txt`, refuses disallowed paths, then persists `base_url`, `terms_status`, `display_name` (the user-facing supermarket label shown in offers and digests), and `enabled` in `sources`. Nothing is written to the repository, and later runs read the reviewed host from the database. `terms_status = 'reviewed'` records an operator decision, never legal permission; `prohibited` blocks collection and cannot be enabled.
+
+A scan never re-enables a disabled or prohibited source. The database `enabled` flag is the kill switch: `source:disable <source-id>` makes the next scan skip that source before creating an adapter or issuing any request. Environment `<PREFIX>_ENABLED=true` and `<PREFIX>_BASE_URL` overrides are for local dry runs when no database row exists / when reviewing a dry run, not to override a database kill switch. `source:enable` refuses an unconfigured source or one whose terms are `prohibited`.
 
 ### A. Point the existing Pilot Chain adapter at its reviewed host
 
 The adapter knows one endpoint shape (`/services/istituzionale35/all-stores.json`, the store-selected flyer page, and the `digital-grid` JSON). Configure it once:
 
 ```sh
-pnpm source:configure https://<reviewed-host> --name <supermarket>            # records terms_not_found
-pnpm source:configure https://<reviewed-host> --reviewed --name <supermarket> # records an explicit review
-pnpm scan --dry
+pnpm source:configure pilot-chain https://<reviewed-host> --name <supermarket>            # records terms_not_found
+pnpm source:configure pilot-chain https://<reviewed-host> --reviewed --name <supermarket> # records an explicit review
+pnpm scan --dry --source pilot-chain
 ```
-
-The command validates a plain HTTPS origin, fetches `/robots.txt`, refuses paths the adapter needs when they are disallowed, then persists `base_url`, `terms_status`, `display_name` (the user-facing supermarket label shown in offers and digests), and `enabled` in `sources`. Nothing is written to the repository, and later runs read the host from the database.
 
 ### B. Add a different retailer (new adapter)
 
 A different chain is **not** a configuration change: it has different endpoints, identifiers, and response shapes. Required lookups before writing any code:
 
-1. **Terms and robots** — footer links such as *Condizioni d'uso*, *Note legali*, *Termini e condizioni*, plus `robots.txt` for the exact paths. Record the outcome as `terms_not_found`, `reviewed`, or `prohibited`.
-2. **Public store catalogue** — endpoint, stable external ids, coordinates, and CAP.
-3. **Publications per store** — how a store selects its flyers, stable publication ids, validity dates.
-4. **Structured offer content** — a JSON endpoint if one exists; otherwise PDF/page extraction with page references. Never store flyer media.
-5. **Scope behaviour** — verify that changing the store/region input actually changes the response; do not assume it.
-6. **Kill switch and failure isolation** — one adapter failing must not stop other sources.
+1. **Terms and robots** — footer links such as *Condizioni d'uso*, *Note legali*, *Termini e condizioni*, plus `robots.txt` for the exact paths. Record the outcome as `terms_not_found`, `reviewed`, or `prohibited`. Never self-assert `reviewed` for a future chain without explicit owner approval.
+2. **Public store catalogue** — endpoint, stable external ids, banners/formats, coordinates, address/CAP, active/closed state.
+3. **Publications per store** — how a store selects its flyers, stable publication ids, validity dates, source links, and scope/channel variation.
+4. **Structured offer content** — a JSON endpoint if one exists; otherwise HTML/viewer/PDF/page extraction with page references. Never store flyer media or complete source responses.
+5. **Offer mapping** — stable source offer/product ids, raw title, price/currency facts, quantity/unit/pack parsing, explicit mechanics/conditions, validity, page locator, and quarantine rules for invalid items.
+6. **Conditional requests and content identity** — ETag/Last-Modified if supported plus deterministic content-hash inputs; unchanged publications skip remapping.
+7. **Scope behaviour** — compare at least two genuinely different stores and regions/formats to verify that changing the input actually changes publications/offers; do not assume it.
+8. **Kill switch and failure isolation** — one adapter failing must not stop other sources; disabled sources make zero requests.
 
-Then: one isolated adapter under `apps/scanner/src/sources/<name>/`, zod validation of every response, synthetic fixtures, tests for parsing and failure paths, its own `sources` row, and documentation. See the adapter contract in `docs/architecture.md`.
+Then add one isolated directory under `apps/scanner/src/sources/<source-id>/` with a client, zod schemas, parsing/mapping, robots-checked adapter implementing `SourceAdapter`, `defineSource` export, and one registry entry. Add synthetic fixtures under `fixtures/<source-id>/` (never real flyer media or full responses), tests for parsing/validation/robots/invalid items/failure paths/unchanged reruns/disabled zero-request behavior, and documentation. Configure with `pnpm source:configure <source-id> ...`, inspect with `pnpm source:list`, and enable only after live checks pass. See the adapter contract in `docs/architecture.md`.
+
+## Current source status (2026-12-17)
+
+| Source | State | Notes |
+| --- | --- | --- |
+| `pilot-chain` | Implemented; limited owner-only spike | Structured JSON adapter and tests complete; `terms_not_found`; not production-enabled |
+| `carrefour` | **Blocked / unusable right now** | `/robots.txt` returned HTTP 403 Cloudflare managed challenge; no adapter, configuration, or requests beyond that |
+| `secondary-chain` | Candidate; partially investigated | Viewer/PDF flow and regional selection remain unresolved |
+| Candidate D | Promising alternative; not implemented | Permissive robots; public store pages and per-store promotion URLs observed in sitemap; terms/content flow still to validate |
+| Candidate E | Promising alternative; not implemented | Permissive robots; public store locator and offer/category pages with inline structured data observed; terms/scope still to validate |
+| Candidate F/G | Accessible but lower priority | Permissive robots and some public store/promotion pages, but national flyer flow unclear or fragmented |
+
+Concrete retailer names, hostnames, and probe evidence for candidates are kept in the gitignored `SOURCES.local.md` rather than tracked documentation. Before implementing any candidate, complete the same terms/robots/store/publication/offer/scope review as for the pilot source.
 
 ## Review status
 
@@ -66,6 +93,12 @@ Initial review: **2026-12-04**. Public-endpoint technical spike: **2026-12-09**.
 A good-faith search did not locate applicable usage conditions. The public robots rules for the inspected flyer paths are permissive. The status is `terms_not_found`, not confirmation of permission.
 
 No account, authenticated ecommerce flow, CAPTCHA, blocked endpoint, complete flyer download, or third-party scraper implementation was used. No flyer media was saved.
+
+### `carrefour` source attempt — blocked 2026-12-17
+
+The owner recorded a private, single-owner, non-commercial terms-risk decision for the `carrefour` source id on 2026-12-17. That operator decision is not legal permission and applies only to this source.
+
+The first required policy request, `GET /robots.txt` against the primary reviewed origin, returned **HTTP 403** with a Cloudflare managed challenge (`cf-mitigated: challenge`, JavaScript/cookie challenge page). Collection stopped immediately: no further paths, alternate hosts, or browser/DevTools flow was attempted, and no challenge or access control was bypassed. Because robots could not be verified, the source was not configured, enabled, or implemented, and no adapter exists. Retry only if publicly delivered unauthenticated access becomes available normally; do not bypass the block.
 
 ### Where the review outcome is stored
 

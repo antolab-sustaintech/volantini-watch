@@ -65,22 +65,24 @@ Hash inputs require deterministic normalization and a versioned canonical serial
 
 ## Source adapter contract
 
-The final TypeScript types will be validated against real sources, but each adapter needs to support:
+Adapters are isolated under `apps/scanner/src/sources/<source-id>/` and registered once in `sources/registry.ts`; the scanner, database persistence, matching, digest, bot, and scheduled workflow contain no adapter-specific schema. Each adapter implements the shared `SourceAdapter` contract:
 
-- Discovering and refreshing stores with stable external ids
-- Listing publications and their declared validity/scope/channel
-- Fetching public content politely
-- Supplying source locators such as publication URL and page number
-- Recording coverage and partial failures
+- `listStores` and `selectStores`: discovering/refreshing stores with stable external ids, then selecting by the owner's derived geography or an explicit per-source override
+- `listPublications`: listing publications with stable ids, title, source link, and declared validity/scope/channel
+- `collectPublication`: politely fetching public content with conditional requests and returning either an unchanged stored checkpoint or a source-neutral snapshot of mapped `OfferRecord`s plus invalid-item errors and coverage counts; mapping and source-specific item schemas stay inside the adapter
+- `assertPublicPathAllowed`: checking robots.txt for every exact path before requesting it
+- Declaring `requiredPaths` for source-aware configuration
 
-Each adapter has an independent enable/kill switch. One adapter failing must not prevent other sources from completing.
+Each source has its own settings parser (`<PREFIX>_*` env overrides for local dry runs plus the persisted reviewed host) and its own independent enable/kill switch in `sources`. A scan loads enabled reviewed sources from the database and skips disabled or prohibited sources before creating adapters or making requests; an environment flag never re-enables a database-disabled source. One adapter failing must not prevent other sources from completing. The scanner records per-source checks with independent coverage/failure state.
+
+Generic publication checkpointing stores content identity, parser version, HTTP validators (ETag/Last-Modified), aggregate counts, and source item counts. It does not assume any adapter's page/item JSON shape. Source responses, flyer pages, PDFs, and images are never retained.
 
 Use minimal request rates, honest User-Agent identification, and conditional requests (ETag/Last-Modified) when supported. Never bypass authentication, CAPTCHAs, IP blocks, or explicit collection restrictions.
 
 ## Scanner pipeline
 
-1. Load enabled, reviewed sources.
-2. Refresh store/publication metadata and start source-check records.
+1. Load registered adapters, then resolve enabled, reviewed sources from the database (disabled/prohibited sources are skipped with zero requests).
+2. Refresh store/publication metadata and start independent source-check records per source.
 3. Fetch new publication content and compute content identity.
 4. Revalidate stored page identities with conditional requests or content hashes. Unchanged publications update observation/coverage metadata without remapping offers; changed or new pages are parsed and their content identity, validators, and counts are stored without retaining source responses or flyer media.
 5. Validate every external response and offer item with zod. Quarantine invalid items and record quality/completeness metrics.
@@ -89,7 +91,7 @@ Use minimal request rates, honest User-Agent identification, and conditional req
 8. Persist offers, explicit conditions, store/online scopes, and historical observations in a set-based transaction per changed publication; commit the final publication run and content checkpoint in that same transaction.
 9. Match active watches using structured criteria, channel, chain exclusions, location, price policy, and discovery decisions.
 10. Aggregate generic results for presentation and group one digest per user/day.
-11. Record delivery state and complete source checks with success/partial/failure status.
+11. Record delivery state and complete each source check with success/partial/failure status; per-source failure isolation keeps other sources and pending deliveries running.
 
 Changed-publication persistence locks the publication row before reading existing offer families, preserves offer identity and title-version decisions in input order, then applies bounded multi-row writes for aliases, new offers, observations, supersession, and scopes. A failed persistence attempt rolls back its offers and completion checkpoint together; completed publications remain the crash-resume boundary. Snapshot collection prefers one bounded whole-publication response and falls back to guarded pagination when the source caps or exceeds that response size; inconsistent pagination retries a complete snapshot a bounded number of times. Fetch or persistence failures mark the publication run failed without replacing its prior checkpoint. Unchanged revalidation still updates observation and coverage metadata without remapping offers.
 
@@ -155,6 +157,6 @@ Flyer PDFs/images are fetched for extraction but never persisted or committed. P
 
 GitHub Actions runs the scanner directly; there is no cron HTTP endpoint. Scheduled workflows and free database services have operational limits that need periodic verification.
 
-Persistent scans require `OWNER_TELEGRAM_ID`; a missing owner profile, zero successfully scanned stores/publications, or matching/delivery failure makes the process fail visibly. Partial item or store failures remain recorded and exit successfully as partial coverage. A scan never changes `sources.enabled`: disabling a source or marking its terms prohibited prevents collection. Pending digest deliveries are still retried after collection failure, but a failed collection does not create new matches from older offers. Equivalent store-specific offers are grouped for alerts and digest presentation so one commercial offer available at several stores appears once, while new-store availability remains a new alert.
+Persistent scans require `OWNER_TELEGRAM_ID`; a missing owner profile, zero successfully scanned stores/publications across all active sources, or matching/delivery failure makes the process fail visibly. Partial item, store, or single-source failures remain recorded and exit successfully as partial coverage while other sources complete. A scan never changes `sources.enabled`: disabling a source or marking its terms prohibited prevents collection, and `pnpm source:enable`/`source:disable`/`source:list` provide the non-SQL kill-switch controls. Pending digest deliveries are still retried after collection failure, but a failed collection does not create new matches from older offers. Equivalent store-specific offers are grouped for alerts and digest presentation so one commercial offer available at several stores appears once, while new-store availability remains a new alert.
 
 Logs contain source/status/metrics only: no uploaded photos, secrets, private watch contents, offer samples, source titles, diagnostic filters, or raw flyer dumps. Local scans may request the detailed diagnostic JSON explicitly; scheduled scans use `pnpm --silent scan:summary`, which emits only operational metrics and fixed failure reasons. Backups, if introduced, require explicit encryption, access, retention, and deletion semantics rather than an unexamined database-dump artifact.

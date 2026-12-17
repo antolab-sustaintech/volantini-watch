@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { pilotChainSettings } from "./config.js";
+import { isSourceScanEnabled } from "./config.js";
+import { pilotChainSettings } from "./sources/pilot-chain/settings.js";
 
 describe("pilotChainSettings", () => {
   it("requires an explicit source opt-in", () => {
@@ -49,7 +50,7 @@ describe("pilotChainSettings", () => {
     ).toThrow(/prohibit/);
   });
 
-  it("keeps a disabled database source disabled without an explicit env opt-in", () => {
+  it("keeps a disabled database source disabled even with an env opt-in", () => {
     expect(() =>
       pilotChainSettings({}, {
         baseUrl: "https://source.invalid",
@@ -57,5 +58,22 @@ describe("pilotChainSettings", () => {
         termsStatus: "terms_not_found",
       }),
     ).toThrow(/disabled/);
+    expect(() =>
+      pilotChainSettings({ PILOT_CHAIN_ENABLED: "true" }, {
+        baseUrl: "https://source.invalid",
+        enabled: false,
+        termsStatus: "terms_not_found",
+      }),
+    ).toThrow(/disabled/);
+    expect(isSourceScanEnabled({ PILOT_CHAIN_ENABLED: "true" }, {
+      baseUrl: "https://source.invalid",
+      enabled: false,
+      termsStatus: "terms_not_found",
+    }, "PILOT_CHAIN")).toBe(false);
+  });
+
+  it("allows a local env-only configuration only when no database row exists", () => {
+    expect(isSourceScanEnabled({ PILOT_CHAIN_ENABLED: "true" }, null, "PILOT_CHAIN")).toBe(true);
+    expect(isSourceScanEnabled({}, null, "PILOT_CHAIN")).toBe(false);
   });
 });

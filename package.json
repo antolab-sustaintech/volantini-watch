@@ -19,6 +19,9 @@
     "db:migrate": "pnpm --filter @volantini-watch/shared build && pnpm --filter @volantini-watch/db build && pnpm --filter @volantini-watch/scanner db:migrate",
     "db:import-cap": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts db:import-cap",
     "source:configure": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts source:configure",
+    "source:list": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts source:list",
+    "source:enable": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts source:enable",
+    "source:disable": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts source:disable",
     "telegram:set-webhook": "pnpm --filter @volantini-watch/scanner exec tsx src/cli.ts telegram:set-webhook"
   },
   "devDependencies": {

@@ -32,6 +32,32 @@ Allow: /services/private
     );
   });
 
+  it("honors wildcards, end anchors, query rules, and specific agent groups", () => {
+    const rules = [
+      "User-agent: *",
+      "Disallow: /*.pdf$",
+      "Disallow: /search",
+      "Disallow: /catalog?label=",
+      "Disallow: /catalog?period=",
+      "Allow: /catalog?label=public",
+    ].join("\n");
+    expect(isPathAllowedByRobots(rules, "/flyer.pdf")).toBe(false);
+    expect(isPathAllowedByRobots(rules, "/flyer.pdf?download=1")).toBe(true);
+    expect(isPathAllowedByRobots(rules, "/search?q=x")).toBe(false);
+    expect(isPathAllowedByRobots(rules, "/catalog?label=x")).toBe(false);
+    expect(isPathAllowedByRobots(rules, "/catalog?label=public")).toBe(true);
+    expect(isPathAllowedByRobots(rules, "/catalog?other=1")).toBe(true);
+
+    const named = [
+      "User-agent: VolantiniWatch",
+      "Disallow: /private/",
+      "User-agent: *",
+      "Disallow: /",
+    ].join("\n");
+    expect(isPathAllowedByRobots(named, "/private/x")).toBe(false);
+    expect(isPathAllowedByRobots(named, "/public")).toBe(true);
+  });
+
   it("treats a missing robots.txt as allow", async () => {
     const fetchImpl: typeof fetch = async () =>
       new Response("not found", { status: 404 });

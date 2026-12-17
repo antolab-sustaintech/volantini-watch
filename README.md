@@ -42,7 +42,16 @@ pnpm scan --dry --fixture --product fusilli
 
 `--product` is a diagnostic dry-run display filter over source titles/codes. It is not the watchlist matcher and does not create alerts.
 
-The live source is disabled by default. After reviewing the endpoint policy, copy `.env.example` to `.env` and configure `PILOT_CHAIN_ENABLED`, `PILOT_CHAIN_BASE_URL`, and `PILOT_CHAIN_STORE_ABBREVS`. Optionally limit a review to specific `PILOT_CHAIN_PROMOTION_IDS`. Do not commit `.env`.
+Sources are disabled by default. After reviewing the endpoint policy, configure the reviewed host and display name through the database command (or use the `.env.example` `<PREFIX>_*` overrides for a local dry run):
+
+```sh
+pnpm source:list
+pnpm source:configure pilot-chain https://<reviewed-host> --name <supermarket>
+pnpm source:disable pilot-chain    # kill switch
+pnpm source:enable pilot-chain
+```
+
+Each registered source is one isolated adapter plus one registry entry; the scanner iterates enabled sources with independent checks and failure isolation. A database-disabled or terms-prohibited source is never re-enabled by an environment flag. Optional Pilot Chain review limits include `PILOT_CHAIN_STORE_ABBREVS` and `PILOT_CHAIN_PROMOTION_IDS`. Do not commit `.env`.
 
 For owner-only Telegram validation, also configure the Telegram variables and a public HTTPS `PUBLIC_APP_URL`, then follow [the bot setup](docs/bot.md). `pnpm telegram:set-webhook` registers only message/callback updates with the configured secret. Tests and fixture scans use mocks and need no Telegram credentials.
 

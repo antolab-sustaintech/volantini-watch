@@ -42,7 +42,7 @@ Read `docs/domain.md` and `docs/architecture.md` before writing code. Source col
 ## Environment variables (see `.env.example`)
 `DATABASE_URL`, `TEST_DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OWNER_TELEGRAM_ID`, `LLM_API_KEY`, `LLM_MODEL`, `PUBLIC_APP_URL`, `PILOT_CHAIN_ENABLED`, `PILOT_CHAIN_BASE_URL`, `PILOT_CHAIN_STORE_ABBREVS`, `PILOT_CHAIN_PROMOTION_IDS`, `PILOT_CHAIN_REQUEST_INTERVAL_MS`, `PILOT_CHAIN_PAGE_SIZE`.
 
-The reviewed source host is persisted in `sources.base_url` with `pnpm source:configure <https origin>`, and its user-facing supermarket label in `sources.display_name` with `--name <supermarket>`, so adapters never hardcode a retailer hostname or label. `PILOT_CHAIN_BASE_URL` and `PILOT_CHAIN_ENABLED` remain an explicit override for dry runs. Store selection is derived from the owner's CAP and radius; `PILOT_CHAIN_STORE_ABBREVS` only overrides it.
+The reviewed source host is persisted in `sources.base_url` with `pnpm source:configure <source-id> <https origin>`, and its user-facing supermarket label in `sources.display_name` with `--name <supermarket>`, so adapters never hardcode a retailer hostname or label. Adding a chain is one isolated adapter under `apps/scanner/src/sources/<id>/` plus one entry in `apps/scanner/src/sources/registry.ts`; scanner, mapping, matching, digest, bot, and scheduled workflow stay source-agnostic. `pnpm source:list` inspects configured/registered state; `pnpm source:enable <id>` and `pnpm source:disable <id>` are explicit kill-switch controls (scans never re-enable a disabled/prohibited source). Per-source `<PREFIX>_BASE_URL` and `<PREFIX>_ENABLED` remain explicit overrides for local dry runs only. Store selection is derived from the owner's CAP and radius; `PILOT_CHAIN_STORE_ABBREVS` only overrides it.
 
 ## Commands
 - `pnpm i` install
@@ -51,7 +51,9 @@ The reviewed source host is persisted in `sources.base_url` with `pnpm source:co
 - `pnpm scan` run scanner locally (dry-run flag: `--dry`)
 - `pnpm db:migrate` apply SQL migrations
 - `pnpm db:import-cap <csv>` import CAP centroids from a `cap,lat,lon` CSV
-- `pnpm source:configure <https origin> [--reviewed] [--name <supermarket>]` persist the reviewed source host and display name after checking robots.txt
+- `pnpm source:configure <source-id> <https origin> [--reviewed] [--name <supermarket>]` persist the reviewed source host and display name after checking robots.txt
+- `pnpm source:list [source-id]` inspect registered/configured sources and active state
+- `pnpm source:enable <source-id>` / `pnpm source:disable <source-id>` explicit source kill switch
 - `pnpm telegram:set-webhook` configure the public HTTPS webhook using local env secrets
 
 ## Definition of done for any task

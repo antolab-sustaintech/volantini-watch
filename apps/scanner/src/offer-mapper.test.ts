@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { fixtureDirectory } from "./repo-root.js";
-import { mapPilotOffer, type OfferMappingContext } from "./offer-mapper.js";
+import { fixturesDirectory } from "./repo-root.js";
+import { mapPilotOffer, type OfferMappingContext } from "./sources/pilot-chain/mapper.js";
 import {
   parseDigitalGridResponse,
   type DigitalGridItem,
@@ -17,7 +18,7 @@ const context: OfferMappingContext = {
 let items: DigitalGridItem[];
 
 beforeAll(async () => {
-  const json = JSON.parse(await readFile(`${fixtureDirectory}/offer-page.json`, "utf8")) as unknown;
+  const json = JSON.parse(await readFile(resolve(fixturesDirectory, "pilot-chain/offer-page.json"), "utf8")) as unknown;
   items = parseDigitalGridResponse(json).items;
 });
 

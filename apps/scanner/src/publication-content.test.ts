@@ -1,13 +1,16 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { fixtureDirectory } from "./repo-root.js";
+import { fixturesDirectory } from "./repo-root.js";
 import {
   combinedContentHash,
+  type StoredPublicationContent,
+} from "./publication-content.js";
+import {
   fetchPublicationContent,
   WHOLE_PUBLICATION_ROWS,
   type PageFetchRequest,
-  type StoredPublicationContent,
-} from "./publication-content.js";
+} from "./sources/pilot-chain/content.js";
 import {
   parseDigitalGridResponse,
   type DigitalGridItem,
@@ -17,7 +20,7 @@ import {
 let items: DigitalGridItem[];
 
 beforeAll(async () => {
-  const json = JSON.parse(await readFile(`${fixtureDirectory}/offer-page.json`, "utf8")) as unknown;
+  const json = JSON.parse(await readFile(resolve(fixturesDirectory, "pilot-chain/offer-page.json"), "utf8")) as unknown;
   items = parseDigitalGridResponse(json).items;
 });
 
@@ -38,7 +41,7 @@ function stored(pageCount: number, hashes: string[]): StoredPublicationContent {
     publicationId: "publication",
     parserVersion: "parser-v1",
     contentHash: combinedContentHash("parser-v1", hashes),
-    itemFound: items.length,
+    sourceItemCount: items.length,
     acceptedCount: items.length,
     rejectedCount: 0,
     ignoredCount: 0,

@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import postgres, { type Sql } from "postgres";
 import {
   countPendingDeliveries,
@@ -11,44 +10,29 @@ import { createTelegramClient, romeCalendarDate } from "@volantini-watch/shared"
 import {
   ensureSource,
   finishSourceCheck,
-  markPublicationContentVerified,
-  persistChangedPublication,
-  readPublicationContent,
-  readSourceConfig,
-  recordOffers,
-  recordPublicationRun,
+  listSourceConfigs,
   startSourceCheck,
-  touchPublicationOffers,
-  upsertPublication,
-  upsertStore,
   type OfferRecord,
 } from "./db/repository.js";
-import { selectStoresToScan, type ScanLocation } from "./store-selection.js";
+import type { ScanLocation } from "./store-selection.js";
 import { databaseUrlFromEnvironment, migrateDatabase } from "./db/migrate.js";
-import { fixtureDirectory } from "./repo-root.js";
-import { mapPilotOffer } from "./offer-mapper.js";
-import { pilotChainSettings, pilotSourceId, type PilotChainSettings } from "./config.js";
-import {
-  fetchPublicationContent,
-  PILOT_PARSER_VERSION,
-  storedContentFromSnapshot,
-  type PublicationSnapshot,
-} from "./publication-content.js";
+import { isSourceScanEnabled } from "./config.js";
 import { scanHealth, type ScanHealth } from "./scan-health.js";
+import { scanSource, type SourceScanResult, type SourceTimings } from "./source-scan.js";
 import {
-  buildDigitalGridUrl,
-  parseDigitalGridResponse,
-  parsePublications,
-  parseStoresResponse,
-  PilotChainAdapter,
-  type PilotPublication,
-} from "./sources/pilot-chain/index.js";
+  getSourceDefinition,
+  listSourceDefinitions,
+  type RegisteredSource,
+} from "./sources/registry.js";
 
 export interface ScanOptions {
   dryRun: boolean;
   fixture: boolean;
   productFilter?: string | null;
+  sourceId?: string | null;
   env?: NodeJS.ProcessEnv;
+  /** Internal override used by integration tests; the CLI never sets this. */
+  sourceDefinitions?: readonly RegisteredSource[];
 }
 
 export interface ScanTimings {
@@ -84,25 +68,11 @@ export interface ScanSummary {
   fatalReasons: string[];
   errors: string[];
   sampleOffers: OfferRecord[];
+  sources: SourceScanResult[];
 }
 
-interface PublicationOutcome {
-  offers: OfferRecord[];
-  inserted: number;
-  seen: number;
-  rejected: number;
-  ignored: number;
-  errors: string[];
-  unchanged: boolean;
-  sourceFetchMs: number;
-  offerMappingMs: number;
-  offerPersistenceMs: number;
-}
-
-interface PublicationFailureState {
-  pagesRead: number;
-  itemCount: number;
-  rejectedCount: number;
+function zeroSourceTimings(): SourceTimings {
+  return { sourceFetchMs: 0, offerMappingMs: 0, offerPersistenceMs: 0 };
 }
 
 function elapsedMs(startedAt: number): number {
@@ -111,13 +81,6 @@ function elapsedMs(startedAt: number): number {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function summarizedErrors(errors: readonly string[], limit = 20): string | null {
-  if (errors.length === 0) return null;
-  const shown = errors.slice(0, limit).join("\n");
-  const omitted = errors.length - limit;
-  return omitted > 0 ? `${shown}\n... ${omitted} additional errors omitted` : shown;
 }
 
 function normalizedDisplayText(value: string): string {
@@ -136,47 +99,72 @@ function displayedOffers(offers: OfferRecord[], query: string | null): OfferReco
   return (query ? filterOffers(offers, query) : offers).slice(0, query ? 50 : 10);
 }
 
-function publicationSlug(publication: PilotPublication): string | null {
-  const filename = new URL(publication.digitalGridUrl).pathname.split("/").pop();
-  return filename ? filename.replace(/\.html$/, "").replace(/^volantino-digitale\./, "") : null;
-}
-
-async function runFixture(productFilter: string | null): Promise<ScanSummary> {
-  const [storesJson, offersJson, publicationsHtml] = await Promise.all([
-    readFile(`${fixtureDirectory}/stores.json`, "utf8"),
-    readFile(`${fixtureDirectory}/offer-page.json`, "utf8"),
-    readFile(`${fixtureDirectory}/publications.html`, "utf8"),
-  ]);
-  const store = parseStoresResponse(JSON.parse(storesJson))[0];
-  if (!store) throw new Error("Fixture must contain one sample store");
-  const publication = parsePublications(
-    publicationsHtml,
-    "https://source.invalid/it-it/promozioni/volantini.aaa.html",
-  )[0];
-  if (!publication) throw new Error("Fixture must contain one digital publication");
-  const page = parseDigitalGridResponse(JSON.parse(offersJson));
-  const offers = page.items.map((item) =>
-    mapPilotOffer(item, {
-      publicationId: "synthetic-publication-id",
-      storeAbbrev: store.abbrev,
-      storeId: "synthetic-store-id",
-      fallbackValidFrom: publication.startDate,
-      fallbackValidTo: publication.endDate,
-    }),
+async function runFixture(
+  productFilter: string | null,
+  sourceFilter: string | null,
+): Promise<ScanSummary> {
+  if (sourceFilter) getSourceDefinition(sourceFilter);
+  const definitions = listSourceDefinitions().filter((definition) =>
+    definition.runFixture !== undefined
+    && (sourceFilter === null || definition.sourceId === sourceFilter),
   );
+  if (definitions.length === 0) {
+    throw new Error(
+      sourceFilter
+        ? `Source ${sourceFilter} has no offline fixture`
+        : "No fixture-capable registered source is available",
+    );
+  }
+
+  const sourceResults: SourceScanResult[] = [];
+  const allOffers: OfferRecord[] = [];
+  let stores = 0;
+  let publications = 0;
+  let rejected = 0;
+  let ignored = 0;
+
+  for (const definition of definitions) {
+    if (!definition.runFixture) continue;
+    const fixture = await definition.runFixture();
+    allOffers.push(...fixture.offers);
+    stores += fixture.stores;
+    publications += fixture.publications;
+    rejected += fixture.rejected;
+    ignored += fixture.ignored;
+    const sourceErrors: string[] = [];
+    sourceResults.push({
+      sourceId: definition.sourceId,
+      status: "scanned",
+      stores: fixture.stores,
+      publications: fixture.publications,
+      offers: fixture.offers.length,
+      inserted: 0,
+      seen: 0,
+      rejected: fixture.rejected,
+      ignored: fixture.ignored,
+      unitPriced: fixture.offers.filter((offer) => offer.effectiveUnitPrice !== null).length,
+      unchangedPublications: 0,
+      timings: zeroSourceTimings(),
+      health: scanHealth({ fatalReasons: [], errors: sourceErrors, rejected: fixture.rejected }),
+      fatalReasons: [],
+      errors: sourceErrors,
+    });
+  }
+  const errors: string[] = [];
+  const fatalReasons: string[] = [];
   return {
-    source: pilotSourceId,
+    source: sourceResults.map((result) => result.sourceId).join(","),
     mode: "fixture-dry-run",
-    stores: 1,
-    publications: 1,
-    offers: offers.length,
+    stores,
+    publications,
+    offers: allOffers.length,
     inserted: 0,
     seen: 0,
-    rejected: page.invalidItems.length,
-    ignored: page.ignoredItemCount,
-    unitPriced: offers.filter((offer) => offer.effectiveUnitPrice !== null).length,
+    rejected,
+    ignored,
+    unitPriced: allOffers.filter((offer) => offer.effectiveUnitPrice !== null).length,
     productQuery: productFilter,
-    productMatches: filterOffers(offers, productFilter).length,
+    productMatches: filterOffers(allOffers, productFilter).length,
     watches: 0,
     matches: 0,
     alerts: 0,
@@ -185,258 +173,15 @@ async function runFixture(productFilter: string | null): Promise<ScanSummary> {
     messagesPending: 0,
     unchangedPublications: 0,
     timings: {
-      sourceFetchMs: 0,
-      offerMappingMs: 0,
-      offerPersistenceMs: 0,
+      ...zeroSourceTimings(),
       matchingMs: 0,
       deliveryMs: 0,
     },
-    health: scanHealth({ fatalReasons: [], errors: [], rejected: page.invalidItems.length }),
-    fatalReasons: [],
-    errors: [],
-    sampleOffers: displayedOffers(offers, productFilter),
-  };
-}
-
-async function processPublication(
-  adapter: PilotChainAdapter,
-  publication: PilotPublication,
-  settings: PilotChainSettings,
-  storeAbbrev: string,
-  storeId: string,
-  sql: Sql | null,
-  checkId: string | null,
-): Promise<PublicationOutcome> {
-  const publicationId = sql
-    ? await upsertPublication(sql, {
-        sourceId: pilotSourceId,
-        storeId,
-        externalId: publication.codPromo,
-        slug: publicationSlug(publication),
-        title: publication.title ?? `Promotion ${publication.codPromo}`,
-        sourceUrl: publication.digitalGridUrl,
-        validFrom: publication.startDate,
-        validTo: publication.endDate,
-      })
-    : `dry-${storeAbbrev}-${publication.codPromo}`;
-  if (sql && checkId) {
-    await recordPublicationRun(sql, {
-      checkId,
-      publicationId,
-      status: "running",
-      pagesRead: 0,
-      itemCount: 0,
-      rejectedCount: 0,
-      errorSummary: null,
-    });
-  }
-
-  const failureState: PublicationFailureState = {
-    pagesRead: 0,
-    itemCount: 0,
-    rejectedCount: 0,
-  };
-  try {
-    return await collectAndPersistPublication(
-      adapter,
-      publication,
-      settings,
-      storeAbbrev,
-      storeId,
-      sql,
-      checkId,
-      publicationId,
-      failureState,
-    );
-  } catch (error) {
-    if (sql && checkId) {
-      try {
-        await recordPublicationRun(sql, {
-          checkId,
-          publicationId,
-          status: "failed",
-          pagesRead: failureState.pagesRead,
-          itemCount: failureState.itemCount,
-          rejectedCount: failureState.rejectedCount,
-          errorSummary: errorMessage(error),
-        });
-      } catch {
-        // Preserve the publication failure; the run remains marked "running".
-      }
-    }
-    throw error;
-  }
-}
-
-async function collectAndPersistPublication(
-  adapter: PilotChainAdapter,
-  publication: PilotPublication,
-  settings: PilotChainSettings,
-  storeAbbrev: string,
-  storeId: string,
-  sql: Sql | null,
-  checkId: string | null,
-  publicationId: string,
-  failureState: PublicationFailureState,
-): Promise<PublicationOutcome> {
-  let sourceFetchMs = 0;
-  let offerPersistenceMs = 0;
-  const endpoint = buildDigitalGridUrl(settings.baseUrl, {
-    abbrev: storeAbbrev,
-    codPromo: publication.codPromo,
-    page: 0,
-    rows: settings.pageSize,
-  });
-  await adapter.assertPublicPathAllowed(endpoint);
-  let snapshot: PublicationSnapshot;
-  if (sql) {
-    const fetchStartedAt = performance.now();
-    const existing = await readPublicationContent(sql, publicationId);
-    const fetched = await fetchPublicationContent(
-      ({ page, etag, lastModified, rows }) =>
-        adapter.getOfferPageContent(
-          {
-            abbrev: storeAbbrev,
-            codPromo: publication.codPromo,
-            page,
-            rows: rows ?? settings.pageSize,
-          },
-          { etag, lastModified },
-        ),
-      existing,
-      PILOT_PARSER_VERSION,
-      100,
-    );
-    sourceFetchMs += elapsedMs(fetchStartedAt);
-    if (fetched.unchanged) {
-      failureState.pagesRead = fetched.content.pageCount;
-      failureState.itemCount = fetched.content.itemFound;
-      failureState.rejectedCount = fetched.content.rejectedCount;
-      const persistStartedAt = performance.now();
-      await touchPublicationOffers(sql, publicationId);
-      await markPublicationContentVerified(sql, publicationId);
-      const errors = fetched.content.rejectedCount > 0
-        ? [`Unchanged publication retains ${fetched.content.rejectedCount} previously rejected items`]
-        : [];
-      if (checkId) {
-        await recordPublicationRun(sql, {
-          checkId,
-          publicationId,
-          status: fetched.content.rejectedCount > 0 ? "partial" : "ok",
-          pagesRead: fetched.content.pageCount,
-          itemCount: fetched.content.itemFound,
-          rejectedCount: fetched.content.rejectedCount,
-          errorSummary: errors[0] ?? null,
-        });
-      }
-      offerPersistenceMs += elapsedMs(persistStartedAt);
-      return {
-        offers: [],
-        inserted: 0,
-        seen: fetched.content.acceptedCount,
-        rejected: fetched.content.rejectedCount,
-        ignored: fetched.content.ignoredCount,
-        errors,
-        unchanged: true,
-        sourceFetchMs,
-        offerMappingMs: 0,
-        offerPersistenceMs,
-      };
-    }
-    snapshot = fetched.snapshot;
-  } else {
-    const fetchStartedAt = performance.now();
-    const result = await adapter.getPublicationOffers({
-      abbrev: storeAbbrev,
-      codPromo: publication.codPromo,
-      rows: settings.pageSize,
-      maxPages: 100,
-    });
-    sourceFetchMs += elapsedMs(fetchStartedAt);
-    snapshot = {
-      itemFound: result.itemFound,
-      items: result.items,
-      invalidItems: result.invalidItems,
-      ignoredItemCount: result.ignoredItemCount,
-      pageCount: result.pageCount,
-      contentHash: "",
-      pages: [],
-    };
-  }
-  const offers: OfferRecord[] = [];
-  const errors = snapshot.invalidItems.map((invalid) => {
-    const issue = invalid.error.issues[0];
-    const path = issue?.path.join(".") || "item";
-    return `Invalid item on page ${invalid.page + 1}, index ${invalid.index + 1}: ${path}: ${issue?.message ?? "validation failed"}`;
-  });
-  const mappingStartedAt = performance.now();
-  for (const item of snapshot.items) {
-    try {
-      offers.push(
-        mapPilotOffer(item, {
-          publicationId,
-          storeAbbrev,
-          storeId,
-          fallbackValidFrom: publication.startDate,
-          fallbackValidTo: publication.endDate,
-        }),
-      );
-    } catch (error) {
-      errors.push(`Offer ${item.code}: ${errorMessage(error)}`);
-    }
-  }
-  const offerMappingMs = elapsedMs(mappingStartedAt);
-  const rejected = errors.length;
-  failureState.pagesRead = snapshot.pageCount;
-  failureState.itemCount = snapshot.itemFound;
-  failureState.rejectedCount = rejected;
-  let inserted = 0;
-  let seen = 0;
-  if (sql) {
-    const persistStartedAt = performance.now();
-    const content = storedContentFromSnapshot(
-      publicationId,
-      snapshot,
-      offers.length,
-      rejected,
-      PILOT_PARSER_VERSION,
-    );
-    const status = rejected > 0 ? "partial" : "ok";
-    if (checkId) {
-      const persisted = await persistChangedPublication(sql, {
-        publicationId,
-        offers,
-        run: {
-          checkId,
-          publicationId,
-          status,
-          pagesRead: snapshot.pageCount,
-          itemCount: snapshot.itemFound,
-          rejectedCount: rejected,
-          errorSummary: summarizedErrors(errors),
-        },
-        content,
-      });
-      inserted = persisted.inserted;
-      seen = persisted.seen;
-    } else {
-      const persisted = await recordOffers(sql, offers);
-      inserted = persisted.inserted;
-      seen = persisted.seen;
-    }
-    offerPersistenceMs += elapsedMs(persistStartedAt);
-  }
-  return {
-    offers,
-    inserted,
-    seen,
-    rejected,
-    ignored: snapshot.ignoredItemCount,
+    health: scanHealth({ fatalReasons, errors, rejected }),
+    fatalReasons,
     errors,
-    unchanged: false,
-    sourceFetchMs,
-    offerMappingMs,
-    offerPersistenceMs,
+    sampleOffers: displayedOffers(allOffers, productFilter),
+    sources: sourceResults,
   };
 }
 
@@ -499,174 +244,139 @@ async function loadScanLocations(sql: Sql): Promise<ScanLocation[]> {
   });
 }
 
+async function recordFailedSourceSetup(
+  sql: Sql | null,
+  sourceId: string,
+  message: string,
+): Promise<string | null> {
+  if (!sql) return null;
+  try {
+    const checkId = await startSourceCheck(sql, sourceId);
+    await finishSourceCheck(
+      sql,
+      checkId,
+      "failed",
+      { publications: 0, offers: 0, rejected: 0 },
+      message,
+    );
+    return checkId;
+  } catch {
+    return null;
+  }
+}
+
 async function runLive(options: ScanOptions): Promise<ScanSummary> {
-  if (!options.dryRun && !ownerTelegramIdFromEnvironment(options.env)) {
+  const env = options.env ?? process.env;
+  if (!options.dryRun && !ownerTelegramIdFromEnvironment(env)) {
     throw new Error("OWNER_TELEGRAM_ID is required for persistent scans");
   }
+  const allDefinitions = options.sourceDefinitions ?? listSourceDefinitions();
+  if (options.sourceId) {
+    const registered = allDefinitions.some((definition) => definition.sourceId === options.sourceId);
+    if (!registered) getSourceDefinition(options.sourceId);
+  }
+  const selectedDefinitions = options.sourceId
+    ? allDefinitions.filter((definition) => definition.sourceId === options.sourceId)
+    : allDefinitions;
   const sql = options.dryRun
     ? null
-    : postgres(databaseUrlFromEnvironment(options.env), { max: 1, prepare: false });
-  // A live dry run still reads the reviewed host and watch locations from the
+    : postgres(databaseUrlFromEnvironment(env), { max: 1, prepare: false });
+  // A live dry run still reads the reviewed hosts and watch locations from the
   // database; only writes are skipped.
-  const readSql = sql ?? postgres(databaseUrlFromEnvironment(options.env), { max: 1, prepare: false });
+  const readSql = sql ?? postgres(databaseUrlFromEnvironment(env), { max: 1, prepare: false });
   const errors: string[] = [];
   const fatalReasons: string[] = [];
   const recordFailure = (message: string): void => {
     errors.push(message);
     fatalReasons.push(message);
   };
-  let checkId: string | null = null;
-  let inserted = 0;
-  let seen = 0;
-  let rejected = 0;
-  let ignored = 0;
-  let publicationCount = 0;
-  let successfulPublicationCount = 0;
-  let unchangedPublications = 0;
-  let observedOffers = 0;
-  let storeCount = 0;
+  const sourceResults: SourceScanResult[] = [];
+  const checkIds: string[] = [];
+  const allOffers: OfferRecord[] = [];
   let watches = 0;
   let matches = 0;
   let alerts = 0;
   let digestCreated = false;
   let messagesSent = 0;
   let messagesPending = 0;
-  let sourceFetchMs = 0;
-  let offerMappingMs = 0;
-  let offerPersistenceMs = 0;
   let matchingMs = 0;
   let deliveryMs = 0;
-  const allOffers: OfferRecord[] = [];
 
   try {
     if (sql) {
       await migrateDatabase(sql);
-      await ensureSource(sql, pilotSourceId);
-    }
-    const sourceConfig = await readSourceConfig(readSql, pilotSourceId);
-    // Source enablement and prohibitions are human controls. A scan must never
-    // re-enable its own source, otherwise the database kill switch is meaningless.
-    const settings = pilotChainSettings(options.env, sourceConfig);
-    const adapter = new PilotChainAdapter({
-      baseUrl: settings.baseUrl,
-      minIntervalMs: settings.requestIntervalMs,
-      maxRetries: 2,
-    });
-    if (sql) checkId = await startSourceCheck(sql, pilotSourceId);
-    await adapter.assertPublicPathAllowed("/services/istituzionale35/all-stores.json");
-    const allStores = await adapter.listStores();
-    const byAbbrev = new Map(allStores.map((store) => [store.abbrev, store]));
-    const requestedAbbrevs = settings.storeAbbrevs;
-    const scanAbbrevs = requestedAbbrevs.length > 0
-      ? requestedAbbrevs
-      : selectStoresToScan(
-          allStores,
-          await loadScanLocations(readSql),
-        ).map((store) => store.abbrev);
-    if (scanAbbrevs.length === 0) {
-      recordFailure(
-        "No stores selected: set the owner CAP with /cap or configure eligible stores explicitly",
-      );
-    }
-
-    for (const abbrev of scanAbbrevs) {
-      const store = byAbbrev.get(abbrev);
-      if (!store || store.closed) {
-        errors.push(`Store is missing or closed: ${abbrev}`);
-        continue;
+      for (const definition of selectedDefinitions) {
+        await ensureSource(sql, definition.sourceId);
       }
+    }
+    const configuredSources = await listSourceConfigs(readSql);
+    const bootstrapById = new Map(configuredSources.map((row) => [row.sourceId, row]));
+    const activeDefinitions: Array<{
+      definition: (typeof selectedDefinitions)[number];
+      bootstrap: (typeof configuredSources)[number] | null;
+    }> = [];
+    for (const definition of selectedDefinitions) {
+      const bootstrap = bootstrapById.get(definition.sourceId) ?? null;
+      if (!isSourceScanEnabled(env, bootstrap, definition.envPrefix)) continue;
+      activeDefinitions.push({ definition, bootstrap });
+    }
+    const locations = activeDefinitions.length > 0 ? await loadScanLocations(readSql) : [];
+
+    for (const entry of activeDefinitions) {
+      const sourceId = entry.definition.sourceId;
       try {
-        const storeId = sql
-          ? await upsertStore(sql, {
-              sourceId: pilotSourceId,
-              externalId: store.abbrev,
-              name: store.name,
-              description: store.description,
-              city: store.city,
-              province: store.province,
-              cap: store.zipCode,
-              lat: store.lat,
-              lon: store.lon,
-              isClosed: store.closed,
-            })
-          : `dry-${store.abbrev}`;
-        const publicationsUrl = new URL(
-          `/it-it/promozioni/volantini.${store.abbrev.toLowerCase()}.html`,
-          settings.baseUrl,
-        );
-        await adapter.assertPublicPathAllowed(publicationsUrl);
-        const allPublications = await adapter.listPublications(store.abbrev);
-        const requestedIds = new Set(settings.promotionIds);
-        const publications = requestedIds.size === 0
-          ? allPublications
-          : allPublications.filter((publication) => requestedIds.has(publication.codPromo));
-        if (requestedIds.size > 0) {
-          const foundIds = new Set(publications.map((publication) => publication.codPromo));
-          for (const id of requestedIds) {
-            if (!foundIds.has(id)) errors.push(`Promotion ${id} was not found at ${store.abbrev}`);
-          }
-        }
-        storeCount += 1;
-        for (const publication of publications) {
-          publicationCount += 1;
-          try {
-            const outcome = await processPublication(
-              adapter,
-              publication,
-              settings,
-              store.abbrev,
-              storeId,
-              sql,
-              checkId,
-            );
-            successfulPublicationCount += 1;
-            if (outcome.unchanged) unchangedPublications += 1;
-            observedOffers += outcome.unchanged ? outcome.seen : outcome.offers.length;
-            allOffers.push(...outcome.offers);
-            inserted += outcome.inserted;
-            seen += outcome.seen;
-            rejected += outcome.rejected;
-            ignored += outcome.ignored;
-            sourceFetchMs += outcome.sourceFetchMs;
-            offerMappingMs += outcome.offerMappingMs;
-            offerPersistenceMs += outcome.offerPersistenceMs;
-            errors.push(...outcome.errors);
-          } catch (error) {
-            errors.push(`Publication ${publication.codPromo} at ${store.abbrev}: ${errorMessage(error)}`);
-          }
-        }
+        const adapter = entry.definition.createAdapter(env, entry.bootstrap, {
+          allowEnvBaseUrl: options.dryRun || !entry.bootstrap,
+        });
+        const execution = await scanSource({ adapter, sourceId, locations, sql });
+        sourceResults.push(execution.result);
+        allOffers.push(...execution.offers);
+        errors.push(...execution.result.errors);
+        if (execution.checkId) checkIds.push(execution.checkId);
       } catch (error) {
-        errors.push(`Store ${abbrev}: ${errorMessage(error)}`);
+        const message = errorMessage(error);
+        const checkId = await recordFailedSourceSetup(sql, sourceId, message);
+        if (checkId) checkIds.push(checkId);
+        errors.push(message);
+        sourceResults.push({
+          sourceId,
+          status: "failed",
+          stores: 0,
+          publications: 0,
+          offers: 0,
+          inserted: 0,
+          seen: 0,
+          rejected: 0,
+          ignored: 0,
+          unitPriced: 0,
+          unchangedPublications: 0,
+          timings: zeroSourceTimings(),
+          health: "failed",
+          fatalReasons: [`Source ${sourceId} could not be configured`],
+          errors: [message],
+        });
       }
     }
 
-    const collectionFailed = scanAbbrevs.length === 0 ||
-      storeCount === 0 ||
-      (publicationCount > 0 && successfulPublicationCount === 0);
-    if (collectionFailed && fatalReasons.length === 0) {
-      recordFailure("No store or publication was scanned successfully");
+    const activeSourceCount = activeDefinitions.length;
+    const successfulSourceCount = sourceResults.filter((result) => result.status === "scanned").length;
+    const failedCollection = activeSourceCount === 0 || successfulSourceCount === 0;
+
+    if (activeSourceCount === 0) {
+      recordFailure("No enabled sources to scan");
+    } else if (failedCollection) {
+      recordFailure("No source, store, or publication was scanned successfully");
     }
-    const status = collectionFailed
-      ? "failed"
-      : errors.length > 0 || rejected > 0
-        ? "partial"
-        : "ok";
-    if (sql && checkId) {
-      await finishSourceCheck(
-        sql,
-        checkId,
-        status,
-        { publications: publicationCount, offers: observedOffers, rejected },
-        summarizedErrors(errors),
-      );
-      const ownerTelegramId = ownerTelegramIdFromEnvironment(options.env);
+
+    if (sql) {
+      const ownerTelegramId = ownerTelegramIdFromEnvironment(env);
       const owner = ownerTelegramId ? await profileByTelegramId(sql, ownerTelegramId) : null;
       if (!owner) {
         recordFailure("Owner profile not found; run /start in the configured Telegram bot");
       } else {
         // A failed collection must not turn older offers into fresh alerts.
         // Pending deliveries are still retried below.
-        if (!collectionFailed) {
+        if (!failedCollection) {
           const matchingStartedAt = performance.now();
           try {
             const digestDate = romeCalendarDate();
@@ -677,7 +387,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
             const digest = await createDailyDigest(sql, {
               userId: owner.id,
               digestDate,
-              sourceCheckIds: [checkId],
+              sourceCheckIds: checkIds,
             });
             digestCreated = digest.created;
           } catch {
@@ -688,7 +398,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
         }
         const deliveryStartedAt = performance.now();
         try {
-          const delivery = await retryOwnerDeliveries(sql, options.env);
+          const delivery = await retryOwnerDeliveries(sql, env);
           messagesSent = delivery?.sent ?? 0;
           messagesPending = delivery?.pending ?? 0;
         } catch {
@@ -698,16 +408,25 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
         }
       }
     }
+
+    const timings: ScanTimings = {
+      sourceFetchMs: sourceResults.reduce((total, result) => total + result.timings.sourceFetchMs, 0),
+      offerMappingMs: sourceResults.reduce((total, result) => total + result.timings.offerMappingMs, 0),
+      offerPersistenceMs: sourceResults.reduce((total, result) => total + result.timings.offerPersistenceMs, 0),
+      matchingMs,
+      deliveryMs,
+    };
+    const rejected = sourceResults.reduce((total, result) => total + result.rejected, 0);
     return {
-      source: pilotSourceId,
+      source: sourceResults.map((result) => result.sourceId).join(","),
       mode: options.dryRun ? "live-dry-run" : "live-persist",
-      stores: storeCount,
-      publications: publicationCount,
-      offers: observedOffers,
-      inserted,
-      seen,
+      stores: sourceResults.reduce((total, result) => total + result.stores, 0),
+      publications: sourceResults.reduce((total, result) => total + result.publications, 0),
+      offers: sourceResults.reduce((total, result) => total + result.offers, 0),
+      inserted: sourceResults.reduce((total, result) => total + result.inserted, 0),
+      seen: sourceResults.reduce((total, result) => total + result.seen, 0),
       rejected,
-      ignored,
+      ignored: sourceResults.reduce((total, result) => total + result.ignored, 0),
       unitPriced: allOffers.filter((offer) => offer.effectiveUnitPrice !== null).length,
       productQuery: options.productFilter ?? null,
       productMatches: filterOffers(allOffers, options.productFilter ?? null).length,
@@ -717,32 +436,21 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
       digestCreated,
       messagesSent,
       messagesPending,
-      unchangedPublications,
-      timings: {
-        sourceFetchMs,
-        offerMappingMs,
-        offerPersistenceMs,
-        matchingMs,
-        deliveryMs,
-      },
+      unchangedPublications: sourceResults.reduce(
+        (total, result) => total + result.unchangedPublications,
+        0,
+      ),
+      timings,
       health: scanHealth({ fatalReasons, errors, rejected }),
       fatalReasons,
       errors,
       sampleOffers: displayedOffers(allOffers, options.productFilter ?? null),
+      sources: sourceResults,
     };
   } catch (error) {
-    if (sql && checkId) {
-      await finishSourceCheck(
-        sql,
-        checkId,
-        "failed",
-        { publications: publicationCount, offers: observedOffers, rejected },
-        errorMessage(error),
-      );
-    }
     if (sql) {
       try {
-        await retryOwnerDeliveries(sql, options.env);
+        await retryOwnerDeliveries(sql, env);
       } catch {
         // Preserve the source failure; pending outbox rows remain available for the next run.
       }
@@ -757,7 +465,7 @@ async function runLive(options: ScanOptions): Promise<ScanSummary> {
 export async function runScan(options: ScanOptions): Promise<ScanSummary> {
   if (options.fixture) {
     if (!options.dryRun) throw new Error("Fixture mode is allowed only with --dry");
-    return runFixture(options.productFilter ?? null);
+    return runFixture(options.productFilter ?? null, options.sourceId ?? null);
   }
   return runLive(options);
 }
