@@ -2,7 +2,7 @@
 
 ## Status and boundaries
 
-M0 validated the domain concepts in `docs/domain.md`. The M1 foundation migration is `db/migrations/0001_foundation.sql`; it contains public source facts only. The structured `esselunga` adapter, live selected-store validation, offline dry-run, and two-run persistence/idempotency checks are complete.
+M0 validated the domain concepts in `docs/domain.md`. The M1 foundation migration is `db/migrations/0001_foundation.sql`; it contains public source facts only. The structured `structured-json` adapter, live selected-store validation, offline dry-run, and two-run persistence/idempotency checks are complete.
 
 M2 adds `db/migrations/0002_owner_matching.sql` with canonical products/aliases, private owner/watch data, match/alert state, and grouped digest deliveries. The additive migration backfills aliases without rewriting M1 offer history. The owner-only bot, deterministic matcher, and outbox are implemented; real Telegram week-long validation remains pending.
 

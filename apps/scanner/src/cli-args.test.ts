@@ -19,13 +19,13 @@ describe("parseCliArgs", () => {
       summaryOnly: false,
       sourceId: null,
     });
-    expect(parseCliArgs(["scan", "--summary-only", "--source", "esselunga"])).toEqual({
+    expect(parseCliArgs(["scan", "--summary-only", "--source", "structured-json"])).toEqual({
       kind: "scan",
       dryRun: false,
       fixture: false,
       productFilter: null,
       summaryOnly: true,
-      sourceId: "esselunga",
+      sourceId: "structured-json",
     });
     expect(() => parseCliArgs(["scan", "--product"])).toThrow(/requires/);
     expect(() => parseCliArgs(["scan", "--source", "Bad Id"])).toThrow(/source id/);
@@ -84,17 +84,17 @@ describe("parseCliArgs", () => {
 
   it("parses source inspection and enable/disable commands", () => {
     expect(parseCliArgs(["source:list"])).toEqual({ kind: "source-list", sourceId: null });
-    expect(parseCliArgs(["source:list", "esselunga"])).toEqual({
+    expect(parseCliArgs(["source:list", "structured-json"])).toEqual({
       kind: "source-list",
-      sourceId: "esselunga",
+      sourceId: "structured-json",
     });
-    expect(parseCliArgs(["source:enable", "esselunga"])).toEqual({
+    expect(parseCliArgs(["source:enable", "structured-json"])).toEqual({
       kind: "source-enable",
-      sourceId: "esselunga",
+      sourceId: "structured-json",
     });
-    expect(parseCliArgs(["source:disable", "esselunga"])).toEqual({
+    expect(parseCliArgs(["source:disable", "structured-json"])).toEqual({
       kind: "source-disable",
-      sourceId: "esselunga",
+      sourceId: "structured-json",
     });
     expect(() => parseCliArgs(["source:enable"])).toThrow(/requires exactly one/);
   });

@@ -1,7 +1,7 @@
 import type { SourceBootstrap } from "../config.js";
 import type { SourceAdapter, SourceDefinition } from "./contract.js";
-import { pennySource } from "./penny/index.js";
-import { esselungaSource } from "./esselunga/index.js";
+import { nuxtPayloadSource } from "./nuxt-payload/index.js";
+import { structuredJsonSource } from "./structured-json/index.js";
 
 /** A type-erased registry entry; registry entries are added through defineSource. */
 export interface RegisteredSource {
@@ -36,8 +36,8 @@ export function defineSource<TSettings>(
 }
 
 const definitions: readonly RegisteredSource[] = [
-  defineSource(esselungaSource),
-  defineSource(pennySource),
+  defineSource(structuredJsonSource),
+  defineSource(nuxtPayloadSource),
 ];
 
 export function listSourceDefinitions(): readonly RegisteredSource[] {

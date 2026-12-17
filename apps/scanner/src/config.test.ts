@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { isSourceScanEnabled } from "./config.js";
-import { esselungaSettings } from "./sources/esselunga/settings.js";
+import { structuredJsonSettings } from "./sources/structured-json/settings.js";
 
-describe("esselungaSettings", () => {
+describe("structuredJsonSettings", () => {
   it("requires an explicit source opt-in", () => {
-    expect(() => esselungaSettings({})).toThrow(/disabled/);
+    expect(() => structuredJsonSettings({})).toThrow(/disabled/);
   });
 
   it("validates public source settings without exposing credentials", () => {
     expect(
-      esselungaSettings({
-        ESSELUNGA_ENABLED: "true",
-        ESSELUNGA_BASE_URL: "https://example.invalid/",
-        ESSELUNGA_STORE_ABBREVS: "aaa,bbb,AAA",
+      structuredJsonSettings({
+        STRUCTURED_JSON_ENABLED: "true",
+        STRUCTURED_JSON_BASE_URL: "https://example.invalid/",
+        STRUCTURED_JSON_STORE_ABBREVS: "aaa,bbb,AAA",
       }),
     ).toEqual({
       baseUrl: "https://example.invalid",
@@ -22,16 +22,16 @@ describe("esselungaSettings", () => {
       promotionIds: [],
     });
     expect(() =>
-      esselungaSettings({
-        ESSELUNGA_ENABLED: "true",
-        ESSELUNGA_BASE_URL: "https://user:secret@example.invalid",
-        ESSELUNGA_STORE_ABBREVS: "AAA",
+      structuredJsonSettings({
+        STRUCTURED_JSON_ENABLED: "true",
+        STRUCTURED_JSON_BASE_URL: "https://user:secret@example.invalid",
+        STRUCTURED_JSON_STORE_ABBREVS: "AAA",
       }),
     ).toThrow(/without credentials/);
   });
 
   it("reads the reviewed host from the database and allows derived store selection", () => {
-    const settings = esselungaSettings({}, {
+    const settings = structuredJsonSettings({}, {
       baseUrl: "https://source.invalid",
       enabled: true,
       termsStatus: "reviewed",
@@ -42,7 +42,7 @@ describe("esselungaSettings", () => {
 
   it("refuses a source whose terms prohibit automated collection", () => {
     expect(() =>
-      esselungaSettings({}, {
+      structuredJsonSettings({}, {
         baseUrl: "https://source.invalid",
         enabled: true,
         termsStatus: "prohibited",
@@ -52,28 +52,28 @@ describe("esselungaSettings", () => {
 
   it("keeps a disabled database source disabled even with an env opt-in", () => {
     expect(() =>
-      esselungaSettings({}, {
+      structuredJsonSettings({}, {
         baseUrl: "https://source.invalid",
         enabled: false,
         termsStatus: "terms_not_found",
       }),
     ).toThrow(/disabled/);
     expect(() =>
-      esselungaSettings({ ESSELUNGA_ENABLED: "true" }, {
+      structuredJsonSettings({ STRUCTURED_JSON_ENABLED: "true" }, {
         baseUrl: "https://source.invalid",
         enabled: false,
         termsStatus: "terms_not_found",
       }),
     ).toThrow(/disabled/);
-    expect(isSourceScanEnabled({ ESSELUNGA_ENABLED: "true" }, {
+    expect(isSourceScanEnabled({ STRUCTURED_JSON_ENABLED: "true" }, {
       baseUrl: "https://source.invalid",
       enabled: false,
       termsStatus: "terms_not_found",
-    }, "ESSELUNGA")).toBe(false);
+    }, "STRUCTURED_JSON")).toBe(false);
   });
 
   it("allows a local env-only configuration only when no database row exists", () => {
-    expect(isSourceScanEnabled({ ESSELUNGA_ENABLED: "true" }, null, "ESSELUNGA")).toBe(true);
-    expect(isSourceScanEnabled({}, null, "ESSELUNGA")).toBe(false);
+    expect(isSourceScanEnabled({ STRUCTURED_JSON_ENABLED: "true" }, null, "STRUCTURED_JSON")).toBe(true);
+    expect(isSourceScanEnabled({}, null, "STRUCTURED_JSON")).toBe(false);
   });
 });

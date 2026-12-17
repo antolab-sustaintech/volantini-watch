@@ -10,17 +10,17 @@ import {
   fetchPublicationContent,
   WHOLE_PUBLICATION_ROWS,
   type PageFetchRequest,
-} from "./sources/esselunga/content.js";
+} from "./sources/structured-json/content.js";
 import {
   parseDigitalGridResponse,
   type DigitalGridItem,
   type ParsedOfferPage,
-} from "./sources/esselunga/index.js";
+} from "./sources/structured-json/index.js";
 
 let items: DigitalGridItem[];
 
 beforeAll(async () => {
-  const json = JSON.parse(await readFile(resolve(fixturesDirectory, "esselunga/offer-page.json"), "utf8")) as unknown;
+  const json = JSON.parse(await readFile(resolve(fixturesDirectory, "structured-json/offer-page.json"), "utf8")) as unknown;
   items = parseDigitalGridResponse(json).items;
 });
 

@@ -7,19 +7,19 @@ Each milestone must produce a usable, verifiable increment. Do not build both ca
 - [x] Discard the obsolete draft schema and rewrite the domain/architecture documents.
 - [x] Inspect real publications for both candidate chains using selected public sample stores.
 - [x] Document the good-faith usage-conditions search and public host/endpoint review. Terms remain `terms_not_found`, so the limited-spike safeguards in `docs/sources.md` apply.
-- [x] Verify `esselunga`'s store directory, stable ids, coordinates, store variation, publication links, and structured offer data.
+- [x] Verify `structured-json`'s store directory, stable ids, coordinates, store variation, publication links, and structured offer data.
 - [x] Record Secondary Chain's store metadata, viewer/PDF structure, and unresolved regional-selection behavior.
-- [x] Choose **`esselunga`**, avoiding PDF/vision extraction as the first critical dependency.
+- [x] Choose **`structured-json`**, avoiding PDF/vision extraction as the first critical dependency.
 - [x] Prepare synthetic/minimal fixtures without committing complete flyers or images.
 
-**Outcome:** M0 is complete for an owner-only `esselunga` technical spike. This is not a claim of legal clearance or production approval. An explicit prohibition discovered later is a stop, not a technical challenge to bypass.
+**Outcome:** M0 is complete for an owner-only `structured-json` technical spike. This is not a claim of legal clearance or production approval. An explicit prohibition discovered later is a stop, not a technical challenge to bypass.
 
-## M1 — Foundation and `esselunga` extraction — completed 2026-12-09
+## M1 — Foundation and `structured-json` extraction — completed 2026-12-09
 
 - [x] pnpm workspace (`apps/web`, `apps/scanner`, `packages/shared`), lint, typecheck, Vitest, and `.env.example`.
-- [x] Initial PostgreSQL migration based on `docs/domain.md` and the confirmed `esselunga` source shape.
+- [x] Initial PostgreSQL migration based on `docs/domain.md` and the confirmed `structured-json` source shape.
 - [x] Store/CAP import and source-check records.
-- [x] `esselunga` adapter with polite fetching, checkpoints, independent enable/kill switch, pagination, and synthetic-fixture tests.
+- [x] `structured-json` adapter with polite fetching, checkpoints, independent enable/kill switch, pagination, and synthetic-fixture tests.
 - [x] Parse structured offer fields directly; keep product canonicalization separate from source parsing.
 - [x] Code-based normalization, multipack/promotion calculations, offer identity, eligible-store scopes, and historical observations.
 - [x] `pnpm scan --dry --fixture` and ordinary rerun/idempotency tests.
@@ -44,14 +44,14 @@ Each milestone must produce a usable, verifiable increment. Do not build both ca
 
 ## M3 — Secondary Chain as the second adapter
 
-Current note (2026-12-17): the `carrefour` source attempt is blocked by an access-control challenge on its required `/robots.txt` request and remains unimplemented/unconfigured. The `penny` adapter is implemented with fixtures/tests, passed the live dry run, and is configured/enabled under the owner-reviewed private scope. Candidate D in `docs/sources.md` remains the next promising alternative to validate.
+Current note (2026-12-17): the `carrefour` source attempt is blocked by an access-control challenge on its required `/robots.txt` request and remains unimplemented/unconfigured. The `nuxt-payload` adapter is implemented with fixtures/tests, passed the live dry run, and is configured/enabled under the owner-reviewed private scope. Candidate D in `docs/sources.md` remains the next promising alternative to validate.
 
 - Resolve the supported public store/region selection flow before enabling the adapter.
 - Refresh Secondary Chain store metadata from public store pages.
 - Extract current publications from the public viewer/PDF using page batches and source-page references.
 - Compare genuine regional/store variants rather than assuming selection parameters worked.
 - Estimate and cap extraction cost; validate page `keyWords` only as auxiliary evidence.
-- Confirm one adapter's failure does not affect `esselunga`.
+- Confirm one adapter's failure does not affect `structured-json`.
 
 **Done when:** Secondary Chain works through the same domain/matching pipeline with manually reviewed extraction and verified local scope, without source-specific shortcuts in core logic.
 

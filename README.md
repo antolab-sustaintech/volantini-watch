@@ -46,12 +46,12 @@ Sources are disabled by default. After reviewing the endpoint policy, configure 
 
 ```sh
 pnpm source:list
-pnpm source:configure esselunga https://<reviewed-host> --name <supermarket>
-pnpm source:disable esselunga    # kill switch
-pnpm source:enable esselunga
+pnpm source:configure structured-json https://<reviewed-host> --name <supermarket>
+pnpm source:disable structured-json    # kill switch
+pnpm source:enable structured-json
 ```
 
-Each registered source is one isolated adapter plus one registry entry; the scanner iterates enabled sources with independent checks and failure isolation. A database-disabled or terms-prohibited source is never re-enabled by an environment flag. Optional `esselunga` review limits include `ESSELUNGA_STORE_ABBREVS` and `ESSELUNGA_PROMOTION_IDS`. Do not commit `.env`.
+Each registered source is one isolated adapter plus one registry entry; the scanner iterates enabled sources with independent checks and failure isolation. A database-disabled or terms-prohibited source is never re-enabled by an environment flag. Optional `structured-json` review limits include `STRUCTURED_JSON_STORE_ABBREVS` and `STRUCTURED_JSON_PROMOTION_IDS`. Do not commit `.env`.
 
 For owner-only Telegram validation, also configure the Telegram variables and a public HTTPS `PUBLIC_APP_URL`, then follow [the bot setup](docs/bot.md). `pnpm telegram:set-webhook` registers only message/callback updates with the configured secret. Tests and fixture scans use mocks and need no Telegram credentials.
 
