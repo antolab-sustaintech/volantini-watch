@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Chain-agnostic source registry/framework with isolated adapters, per-source settings, source-aware configure/list/enable/disable commands, and authoritative kill switches.
 - `nuxt-payload` source adapter with synthetic fixtures/tests, owner-reviewed database configuration, and national weekly flyer/offer mapping.
+- `embedded-json` source adapter with synthetic fixtures/tests, public city-payload store catalogue parsing, structured HTML price/loyalty/multibuy mapping, and content-hash checkpoints.
+- Source onboarding checklist documenting terms/robots review, neutral naming, implementation contract, tests, configuration, and activation steps.
 - Harmonized the legacy structured source id to `structured-json` (`STRUCTURED_JSON_*` env settings, adapter/fixture paths), with migration `0007` preserving existing sources, stores, publications, aliases, exclusions, offer identity keys, and alert commercial keys.
 
 - Initial domain rules for exact, brand, and generic watches; flexible formats; persistent Keep/Reject preferences; identity verification; store/online scope; promotion conditions; aggregation; and recurring alerts.

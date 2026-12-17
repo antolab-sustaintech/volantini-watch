@@ -1,5 +1,6 @@
 import type { SourceBootstrap } from "../config.js";
 import type { SourceAdapter, SourceDefinition } from "./contract.js";
+import { embeddedJsonSource } from "./embedded-json/index.js";
 import { nuxtPayloadSource } from "./nuxt-payload/index.js";
 import { structuredJsonSource } from "./structured-json/index.js";
 
@@ -38,6 +39,7 @@ export function defineSource<TSettings>(
 const definitions: readonly RegisteredSource[] = [
   defineSource(structuredJsonSource),
   defineSource(nuxtPayloadSource),
+  defineSource(embeddedJsonSource),
 ];
 
 export function listSourceDefinitions(): readonly RegisteredSource[] {

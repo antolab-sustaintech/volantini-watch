@@ -32,6 +32,8 @@ If terms clearly prohibit the intended automated collection, the adapter remains
 
 ## Source framework and commands
 
+For the complete step-by-step onboarding procedure—naming/privacy rules, terms/robots/access review, feasibility evidence, implementation, tests, configuration, and activation—see [Source onboarding checklist](source-onboarding.md).
+
 Each registered source is one isolated adapter plus one entry in `apps/scanner/src/sources/registry.ts`. The scanner iterates enabled sources and keeps an independent source check, coverage record, request pacing, and failure boundary for each one. One source failing or being blocked never stops another source or pending digest deliveries. Adding a chain does not require changes to matching, digest, bot, or scheduled-workflow code.
 
 Operator inspection and configuration are available without SQL:
@@ -81,8 +83,11 @@ Then add one isolated directory under `apps/scanner/src/sources/<source-id>/` wi
 | `carrefour` | **Blocked / unusable right now** | `/robots.txt` returned HTTP 403 Cloudflare managed challenge; no adapter, configuration, or requests beyond that |
 | `secondary-chain` | Candidate; partially investigated | Viewer/PDF flow and regional selection remain unresolved |
 | `nuxt-payload` | Adapter implemented; owner-reviewed; configured and enabled | Permissive robots; public Nuxt store catalogue and national weekly flyer with structured product/price payload; terms restrict reproduction/republishing without written authorization (personal storage/printing exception) and no automation-specific prohibition was found; owner accepted the private owner-only terms-risk decision on 2026-12-17 (not legal permission) |
-| Candidate D | Promising alternative; not implemented | Permissive robots; public store pages and per-store promotion URLs observed in sitemap; terms/content flow still to validate |
-| Candidate F/G | Accessible but lower priority | Permissive robots and some public store/promotion pages, but national flyer flow unclear or fragmented |
+| Candidate D | Blocked pending API/vision review | Public structured store catalogue exists, but public flyer listing exposes only image assets and a client-side SPA whose config contains an API authorization code; offer content is not server-rendered. Using the embedded API credential is forbidden; image/vision extraction is not implemented |
+| `embedded-json` | Adapter implemented; `terms_not_found`; configured/enabled for owner-only spike | Public HTML contains embedded product JSON; store catalogue comes from public city payload files; terms/conditions page only exposes legal imprint; robots permissive |
+| Candidate F | Blocked pending vision/PDF review | Permissive robots and public store selector exist, but the flyer page is a PDF/image viewer with no structured offer rows; media must not be persisted and vision extraction is not implemented |
+| Candidate H | Blocked pending vision/image review | Permissive robots and public store-detail pages exist, but current promotion/offer pages contain flyer page images with no structured product/price rows; public WordPress REST lookups returned 404; vision extraction is not implemented |
+| Candidate I | Blocked pending third-party viewer/vision review | Main origin has no robots directives and public store/promotion pages exist, but structured promotions link to third-party flyer viewers and a FlipHTML5 flipbook; no structured product/price rows; third-party viewer access is outside first-party policy and vision is not implemented |
 
 Concrete retailer names, hostnames, and probe evidence for candidates are kept in the gitignored `SOURCES.local.md` rather than tracked documentation. Before implementing any candidate, complete the same terms/robots/store/publication/offer/scope review as for the structured-json source.
 
@@ -120,6 +125,26 @@ Public first-party paths reviewed (all after checking that origin's `/robots.txt
 **Mapping and safety:** regular prices use the explicit `REGULAR` mechanic, crossed prices `SINGLE_PROMO`, and loyalty prices `SINGLE_LOYALTY` with explicit source-derived loyalty conditions. Unknown mechanics (`promotionType`/quantity-based `FROM`, `pt-multi`, non-empty bundle info) keep the raw price/quantity but leave effective totals and unit prices uncomputed. Quantities come from structured amount/unit fields via shared code, falling back to title parsing; organic/wholemeal remain unknown because the source exposes no explicit flags. Invalid product items are quarantined with page/index/path errors; mapping errors are recorded without hiding source quality. Content identity is a canonical hash of normalized page payloads plus parser version; no ETag/Last-Modified validators were observed, so unchanged publications are skipped by content hash. Raw responses and media are never persisted. The adapter checks robots for every exact path before each request, uses sequential paced requests with an honest User-Agent, retries only transient 5xx responses, and stops on 401/403/429/access-control errors.
 
 **Current state:** adapter, synthetic fixtures, and tests are implemented and the offline/live dry run passed. The reviewed host and display name are persisted in the database (not the repository), and the source is enabled for the owner-only scope. Use `pnpm source:list nuxt-payload` for state and `pnpm source:disable nuxt-payload` as the kill switch.
+
+### `embedded-json` source findings — 2026-12-17
+
+Public first-party paths reviewed after checking that origin's `/robots.txt` (permissive except search/numeric paths and a few auxiliary paths):
+
+- Homepage: `/`
+- Store catalogue sitemap: `/s/it-IT/ricerca-negozio/sitemap.xml`
+- Public city payload files: `/s/it-IT/ricerca-negozio/<city>/_payload.json`
+- Publication pages discovered from homepage links: `/c/store/<slug>/a<id>`
+- Legal information page: `/c/informazioni-legali/s10018358`
+
+**Terms review:** the legal information page exposes company/imprint details only; no general terms-of-use or automation prohibition was located in the inspected public footer/legal links. Recorded as `terms_not_found` (not permission); limited owner-only spike safeguards apply.
+
+**Store catalogue:** the store sitemap lists city/region pages; each city `_payload.json` contains public store records with stable `objectNumber` (e.g. `IT…`), store name, street/city/CAP/region, latitude/longitude, and open/closed status. Some nullable address fields are tolerated; malformed store records fail the source visibly. No retailer names or hostnames are stored in code/docs; the reviewed origin and display label live in the database.
+
+**Publications/offers:** homepage links expose current weekly/category publication pages (`/c/store/<slug>/a<id>`). Each page is public HTML containing one `data-grid-data` JSON object per product. Fields include `productId`, `erpNumber`, title/full title, brand, store validity timestamps, packaging/base-price text, region list, and price groups. Price variants include a regular/crossed single price and a loyalty-card price, with `discountText` such as `-N%` or multibuy `3X2`. The adapter maps regular prices to `REGULAR`, crossed prices to `SINGLE_PROMO`, loyalty prices to `SINGLE_LOYALTY`, and explicit `NxM` multibuy mechanics to the supported paid/free mechanic; unknown or ambiguous price/region groups are rejected/quarantined rather than guessed. Quantities come from structured packaging text (`parseQuantity`, explicit `Al pezzo`, or per-kg syntax); unit prices are computed in shared code. Organic/wholemeal remain unknown because no explicit source flags were found.
+
+**Scope/content identity:** publications are not store-parameterized in the public URLs; product payloads include all region IDs in the validity list and a single price group in the inspected pages. Offers are modeled per selected store using the existing store-scoped publication model. Responses expose `ETag`/`Last-Modified` headers; validators are stored with page content checkpoints, and content identity uses canonical hashes of normalized products plus parser version so unchanged pages skip remapping. Invalid product items and mapping errors are quarantined with page/index/path messages. Robots are checked for every exact path before requests, requests are sequential/paced with an honest User-Agent, transient network/5xx failures are bounded and retried, and 401/403/429 stop the source. No source responses or media are persisted.
+
+**Current state:** adapter, synthetic fixtures, tests, and minimal live dry run pass. Configured for the owner-only spike with `terms_not_found`; disable with `pnpm source:disable embedded-json`.
 
 ### Where the review outcome is stored
 

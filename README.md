@@ -9,6 +9,7 @@ Owner-first Telegram deal tracker for Italian retail flyers and promotion pages.
 - [Domain rules](docs/domain.md) — watches, matching, preferences, offers, alerts, and history
 - [Architecture](docs/architecture.md) — components, pipeline, data concepts, and delivery semantics
 - [Source policy and feasibility](docs/sources.md) — candidate-chain status, terms, robots, and collection rules
+- [Source onboarding checklist](docs/source-onboarding.md) — step-by-step process for adding a new first-party source
 - [Roadmap](docs/roadmap.md) — narrowly scoped, shippable milestones
 - [Telegram authentication](docs/auth-telegram.md)
 - [Owner bot commands and setup](docs/bot.md)
