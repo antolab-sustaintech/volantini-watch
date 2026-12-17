@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `nuxt-payload` no longer treats the source's time-of-day `open` flag as permanent store closure; only explicit renovation state excludes a store from scans, so evening runs still select eligible stores.
 - `/offers` groups equivalent store-specific rows into one commercial offer and shows the supermarket name instead of store locations or distances. Daily digests likewise show the supermarket name instead of eligible-store details.
 - Changed-publication offer persistence now locks the publication and batches aliases, offers, observations, supersession, scopes, and content pages instead of opening one transaction per offer. The final publication run and content checkpoint commit atomically, failed batches roll back without replacing prior checkpoints, and concurrent writers serialize without duplicate rows; this removes the per-offer round-trip cost that caused scheduled scans to exceed the workflow timeout.
 - Publication source URLs are unique per store rather than globally, so store-specific publications that share a linked URL are collected instead of failing on the BER publication row.

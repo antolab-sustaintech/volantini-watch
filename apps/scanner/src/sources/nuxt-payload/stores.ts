@@ -35,7 +35,10 @@ export function parseStoresPage(html: string): SourceStore[] {
       cap: /^\d{5}$/.test(zip) ? zip : null,
       lat: store.position.lat,
       lon: store.position.lng,
-      isClosed: store.open === false || store.underRenovation === true,
+      // The source `open` flag reflects whether the store is open right now
+      // (at request time), not whether it is permanently closed. Only an
+      // explicit renovation flag excludes a store from scans.
+      isClosed: store.underRenovation === true,
     };
   });
 }

@@ -57,6 +57,42 @@ describe("NuxtPayload Nuxt parsers", () => {
     ]);
   });
 
+  it("does not treat the time-of-day open flag as permanent closure", () => {
+    const baseStore = {
+      storeId: "SYN-NIGHT",
+      city: "Città Notturna",
+      position: { lat: 45.2, lng: 9.2 },
+      province: "Lombardia",
+      street: "Via Notturna 3",
+      zip: "20002",
+      open: false,
+      underRenovation: false,
+    };
+    const closedForNight = parseStoresPage(encodeNuxtHtml({
+      data: { "options:asyncdata:stores": { stores: [baseStore] } },
+    }));
+    expect(closedForNight).toEqual([{
+      externalId: "SYN-NIGHT",
+      name: "Città Notturna - Via Notturna 3",
+      description: null,
+      city: "Città Notturna",
+      province: "Lombardia",
+      cap: "20002",
+      lat: 45.2,
+      lon: 9.2,
+      isClosed: false,
+    }]);
+
+    const underRenovation = parseStoresPage(encodeNuxtHtml({
+      data: {
+        "options:asyncdata:stores": {
+          stores: [{ ...baseStore, storeId: "SYN-RENOVATION", open: true, underRenovation: true }],
+        },
+      },
+    }));
+    expect(underRenovation[0]?.isClosed).toBe(true);
+  });
+
   it("rejects malformed stores and missing payloads", () => {
     const html = encodeNuxtHtml({
       data: {
