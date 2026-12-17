@@ -30,6 +30,10 @@ function validId(value: string | undefined): string {
   return idSchema.parse(value);
 }
 
+export function isWatchId(value: string): boolean {
+  return idSchema.safeParse(value).success;
+}
+
 function enumValue<T extends string>(value: string, allowed: readonly T[]): T {
   if (!allowed.includes(value as T)) throw new Error("Invalid option");
   return value as T;

@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from "postgres";
-import type { TelegramInlineKeyboard, TelegramUpdate } from "@volantini-watch/shared";
+import { it, type TelegramInlineKeyboard, type TelegramUpdate } from "@volantini-watch/shared";
 import { profileByTelegramId } from "@volantini-watch/db";
 import {
   handleOwnerCallback,
@@ -104,19 +104,31 @@ export async function processTelegramUpdate(
     `;
     if (claimed.length === 0) return replayResponse(transaction, update.update_id, ownerTelegramId);
     let result: ProcessedWebhook;
-    if (update.message) {
-      result = {
-        duplicate: false,
-        message: await handleOwnerMessage(transaction, update.message, ownerTelegramId),
-        callbackAnswer: null,
-      };
-    } else if (update.callback_query) {
-      const callbackAnswer = update.callback_query.data?.startsWith("b:")
-        ? await handlePurchasedCallback(transaction, update.callback_query, ownerTelegramId)
-        : await handleOwnerCallback(transaction, update.callback_query, ownerTelegramId);
-      result = { duplicate: false, message: null, callbackAnswer };
-    } else {
-      result = { duplicate: false, message: null, callbackAnswer: null };
+    try {
+      result = await transaction.savepoint(async (savepoint) => {
+        if (update.message) {
+          return {
+            duplicate: false,
+            message: await handleOwnerMessage(savepoint, update.message, ownerTelegramId),
+            callbackAnswer: null,
+          };
+        }
+        if (update.callback_query) {
+          const callbackAnswer = update.callback_query.data?.startsWith("b:")
+            ? await handlePurchasedCallback(savepoint, update.callback_query, ownerTelegramId)
+            : await handleOwnerCallback(savepoint, update.callback_query, ownerTelegramId);
+          return { duplicate: false, message: null, callbackAnswer };
+        }
+        return { duplicate: false, message: null, callbackAnswer: null };
+      });
+    } catch {
+      // A failing handler must not poison the update transaction and block
+      // later Telegram updates behind an endlessly retried webhook.
+      result = update.message
+        ? { duplicate: false, message: { text: it.invalidCommand }, callbackAnswer: null }
+        : update.callback_query
+          ? { duplicate: false, message: null, callbackAnswer: it.staleAction }
+          : { duplicate: false, message: null, callbackAnswer: null };
     }
     await persistResponse(transaction, update.update_id, ownerTelegramId, result);
     return result;

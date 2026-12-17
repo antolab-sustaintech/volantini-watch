@@ -37,7 +37,13 @@ import {
   updateWatchOptions,
   type WatchRecord,
 } from "@volantini-watch/db";
-import { parseWatchCommand, parseWatchOptions } from "./watch-command";
+import { isWatchId, parseWatchCommand, parseWatchOptions } from "./watch-command";
+
+function isDatabaseError(error: unknown): boolean {
+  return typeof error === "object" && error !== null &&
+    "code" in error && typeof (error as { code?: unknown }).code === "string" &&
+    "severity_local" in error;
+}
 
 export interface BotMessageResponse {
   text: string;
@@ -222,6 +228,7 @@ export async function handleOwnerMessage(
     }
     if (command === "/offers") {
       const watchId = message.text.slice(command.length).trim();
+      if (!isWatchId(watchId)) return { text: it.invalidCommand };
       const watch = await getWatch(sql, profile.id, watchId);
       if (!watch) return { text: it.watchNotFound };
       // Re-evaluate stored public offers against the current watch settings
@@ -254,7 +261,8 @@ export async function handleOwnerMessage(
       };
     }
     return { text: it.invalidCommand };
-  } catch {
+  } catch (error) {
+    if (isDatabaseError(error)) throw error;
     return { text: it.invalidCommand };
   }
 }
@@ -316,7 +324,8 @@ export async function handleOwnerCallback(
       return operation === "k" ? it.preferenceKept : it.preferenceRejected;
     }
     return it.staleAction;
-  } catch {
+  } catch (error) {
+    if (isDatabaseError(error)) throw error;
     return it.staleAction;
   }
 }
@@ -335,7 +344,8 @@ export async function handlePurchasedCallback(
     const match = await matchForCallback(sql, profile.id, matchId);
     if (!match || match.outcome !== "direct") return it.staleAction;
     return (await markWatchPurchased(sql, profile.id, match.watchId)) ? it.purchased : it.notPurchasable;
-  } catch {
+  } catch (error) {
+    if (isDatabaseError(error)) throw error;
     return it.staleAction;
   }
 }

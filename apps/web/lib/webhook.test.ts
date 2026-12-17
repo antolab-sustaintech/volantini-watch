@@ -107,6 +107,23 @@ describeDatabase("Telegram webhook processing", () => {
     expect(watches).toHaveLength(1);
   });
 
+  it("rejects malformed /offers ids without blocking later updates", async () => {
+    const missing = await processTelegramUpdate(sql, messageUpdate(60, 1001, "/offers"), "1001");
+    expect(missing.message?.text).toBe(italian.invalidCommand);
+    const malformed = await processTelegramUpdate(
+      sql,
+      messageUpdate(61, 1001, "/offers not-a-uuid"),
+      "1001",
+    );
+    expect(malformed.message?.text).toBe(italian.invalidCommand);
+    const next = await processTelegramUpdate(sql, messageUpdate(62, 1001, "/list"), "1001");
+    expect(next.message?.text).toBeDefined();
+    const processed = await sql<{ update_id: string }[]>`
+      select update_id::text from processed_telegram_updates where update_id in (60, 61, 62)
+    `;
+    expect(processed).toHaveLength(3);
+  });
+
   it("refreshes matches from stored offers when /offers is requested", async () => {
     await processTelegramUpdate(sql, messageUpdate(8, 1001, "/start"), "1001");
     const sourceId = "webhook-generic-source";
