@@ -78,7 +78,7 @@ pnpm source:configure <https origin> --reviewed --name <supermarket> # records a
 
 The command fetches `robots.txt` and refuses to persist a host whose required paths are disallowed. It cannot judge whether automated collection is permitted: that stays a human decision encoded by `--reviewed`. A source marked `prohibited` keeps the adapter disabled. Scans never re-enable a source that an operator disabled.
 
-For daily scans, the scanner stores only per-publication content hashes, aggregate counts, and HTTP validators (ETag/Last-Modified). All stored pages are revalidated conditionally; an unchanged publication updates observation and coverage state without remapping offers. Source responses, flyer pages, PDFs, and images are not retained.
+For daily scans, the scanner stores only per-publication content hashes, aggregate counts, and HTTP validators (ETag/Last-Modified). All stored pages are revalidated conditionally; an unchanged publication updates observation and coverage state without remapping offers. Pilot Chain publications are requested in one bounded response when the source returns all rows matching its declared item count, avoiding cross-page count drift; larger or capped responses fall back to guarded, retried pagination. Source responses, flyer pages, PDFs, and images are not retained.
 
 Store selection is derived from the owner's CAP and radius against the public store catalogue, so no store list has to be maintained by hand. `PILOT_CHAIN_STORE_ABBREVS` remains an explicit override.
 

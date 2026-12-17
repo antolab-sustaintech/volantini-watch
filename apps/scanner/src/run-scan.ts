@@ -293,13 +293,13 @@ async function collectAndPersistPublication(
     const fetchStartedAt = performance.now();
     const existing = await readPublicationContent(sql, publicationId);
     const fetched = await fetchPublicationContent(
-      ({ page, etag, lastModified }) =>
+      ({ page, etag, lastModified, rows }) =>
         adapter.getOfferPageContent(
           {
             abbrev: storeAbbrev,
             codPromo: publication.codPromo,
             page,
-            rows: settings.pageSize,
+            rows: rows ?? settings.pageSize,
           },
           { etag, lastModified },
         ),

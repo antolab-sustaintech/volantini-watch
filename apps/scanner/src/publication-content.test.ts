@@ -4,6 +4,7 @@ import { fixtureDirectory } from "./repo-root.js";
 import {
   combinedContentHash,
   fetchPublicationContent,
+  WHOLE_PUBLICATION_ROWS,
   type PageFetchRequest,
   type StoredPublicationContent,
 } from "./publication-content.js";
@@ -60,7 +61,12 @@ describe("publication content cache", () => {
     }, stored(1, ["hash-a"]), "parser-v1");
 
     expect(result.unchanged).toBe(true);
-    expect(requests).toEqual([{ page: 0, etag: "etag-0", lastModified: null }]);
+    expect(requests).toEqual([{
+      page: 0,
+      etag: "etag-0",
+      lastModified: null,
+      rows: WHOLE_PUBLICATION_ROWS,
+    }]);
   });
 
   it("skips processing when a server ignores validators but returns the same content", async () => {
@@ -129,8 +135,67 @@ describe("publication content cache", () => {
       "0:etag-0",
       "1:etag-1",
       "0:none",
+      "0:none",
       "1:none",
     ]);
+    if (!result.unchanged) expect(result.snapshot.pageCount).toBe(2);
+  });
+
+  it("fetches a publication in one internally consistent response", async () => {
+    const requests: PageFetchRequest[] = [];
+    const result = await fetchPublicationContent(async (request) => {
+      requests.push(request);
+      return {
+        notModified: false,
+        page: page(items.length, items),
+        contentHash: "whole-publication",
+        etag: "whole-etag",
+        lastModified: null,
+      };
+    }, null, "parser-v1");
+
+    expect(requests).toEqual([{
+      page: 0,
+      etag: null,
+      lastModified: null,
+      rows: WHOLE_PUBLICATION_ROWS,
+    }]);
+    expect(result.unchanged).toBe(false);
+    if (!result.unchanged) {
+      expect(result.snapshot.items).toHaveLength(items.length);
+      expect(result.snapshot.pageCount).toBe(1);
+      expect(result.snapshot.pages).toEqual([{
+        contentHash: "whole-publication",
+        etag: "whole-etag",
+        lastModified: null,
+      }]);
+    }
+  });
+
+  it("falls back to guarded pagination if one response does not cover item_found", async () => {
+    const requests: PageFetchRequest[] = [];
+    const result = await fetchPublicationContent(async (request) => {
+      requests.push(request);
+      return {
+        notModified: false,
+        page: page(
+          items.length,
+          request.rows === WHOLE_PUBLICATION_ROWS
+            ? items.slice(0, 2)
+            : request.page === 0 ? items.slice(0, 2) : items.slice(2),
+        ),
+        contentHash: `page-${request.page}`,
+        etag: null,
+        lastModified: null,
+      };
+    }, null, "parser-v1");
+
+    expect(requests.map((request) => `${request.page}:${request.rows ?? "default"}`)).toEqual([
+      `0:${WHOLE_PUBLICATION_ROWS}`,
+      "0:default",
+      "1:default",
+    ]);
+    expect(result.unchanged).toBe(false);
     if (!result.unchanged) expect(result.snapshot.pageCount).toBe(2);
   });
 
@@ -138,6 +203,15 @@ describe("publication content cache", () => {
     const requests: number[] = [];
     let completeAttempts = 0;
     const result = await fetchPublicationContent(async (request) => {
+      if (request.rows !== undefined) {
+        return {
+          notModified: false,
+          page: page(items.length, []),
+          contentHash: "single-probe",
+          etag: null,
+          lastModified: null,
+        };
+      }
       requests.push(request.page);
       if (request.page === 0) {
         completeAttempts += 1;
@@ -172,6 +246,15 @@ describe("publication content cache", () => {
   it("fails after bounded pagination retries instead of checkpointing partial content", async () => {
     const requests: number[] = [];
     await expect(fetchPublicationContent(async (request) => {
+      if (request.rows !== undefined) {
+        return {
+          notModified: false,
+          page: page(items.length, []),
+          contentHash: "single-probe",
+          etag: null,
+          lastModified: null,
+        };
+      }
       requests.push(request.page);
       return {
         notModified: false,

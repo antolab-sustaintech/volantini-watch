@@ -7,6 +7,7 @@ import type {
 } from "./sources/pilot-chain/index.js";
 
 export const PILOT_PARSER_VERSION = "pilot-chain-structured-v1";
+export const WHOLE_PUBLICATION_ROWS = 2000;
 const DEFAULT_MAX_PAGES = 100;
 const MAX_SNAPSHOT_ATTEMPTS = 3;
 
@@ -56,6 +57,8 @@ export interface PageFetchRequest {
   page: number;
   etag: string | null;
   lastModified: string | null;
+  /** Overrides the scanner's normal page size when fetching a whole publication. */
+  rows?: number;
 }
 
 export type PageFetcher = (request: PageFetchRequest) => Promise<ConditionalOfferPage>;
@@ -166,7 +169,26 @@ async function fetchAllPages(
   return snapshot;
 }
 
-async function fetchStablePages(
+async function fetchSingleResponseSnapshot(
+  fetchPage: PageFetcher,
+  parserVersion: string,
+): Promise<PublicationSnapshot | null> {
+  const result = await fetchPage({
+    page: 0,
+    etag: null,
+    lastModified: null,
+    rows: WHOLE_PUBLICATION_ROWS,
+  });
+  if (result.notModified) {
+    throw new Error("Pilot Chain returned an unexpected 304 response without validators");
+  }
+  // One response is an internally consistent source snapshot. Fall back to
+  // guarded pagination if the source caps rows or the publication is larger.
+  if (result.page.rawItemCount !== result.page.itemFound) return null;
+  return snapshotFromPages([result], parserVersion);
+}
+
+async function fetchStablePaginatedSnapshot(
   fetchPage: PageFetcher,
   parserVersion: string,
   maxPages: number,
@@ -188,6 +210,16 @@ async function fetchStablePages(
   throw lastError;
 }
 
+async function fetchStableSnapshot(
+  fetchPage: PageFetcher,
+  parserVersion: string,
+  maxPages: number,
+): Promise<PublicationSnapshot> {
+  const singleResponse = await fetchSingleResponseSnapshot(fetchPage, parserVersion);
+  if (singleResponse) return singleResponse;
+  return fetchStablePaginatedSnapshot(fetchPage, parserVersion, maxPages);
+}
+
 /**
  * Fetch validated content with conditional requests. If every stored page is
  * unchanged, no page payload is parsed into offers. A partial validator hit or
@@ -201,12 +233,14 @@ export async function fetchPublicationContent(
 ): Promise<PublicationContentResult> {
   if (existing && existing.parserVersion === parserVersion && existing.pages.length > 0) {
     const responses: ConditionalOfferPage[] = [];
+    const singlePageCache = existing.pages.length === 1;
     for (const [pageNumber, stored] of existing.pages.entries()) {
       responses.push(
         await fetchPage({
           page: pageNumber,
           etag: stored.etag,
           lastModified: stored.lastModified,
+          ...(singlePageCache ? { rows: WHOLE_PUBLICATION_ROWS } : {}),
         }),
       );
     }
@@ -228,7 +262,7 @@ export async function fetchPublicationContent(
   }
   return {
     unchanged: false,
-    snapshot: await fetchStablePages(fetchPage, parserVersion, maxPages),
+    snapshot: await fetchStableSnapshot(fetchPage, parserVersion, maxPages),
   };
 }
 
