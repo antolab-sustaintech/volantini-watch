@@ -43,7 +43,10 @@ async function main(): Promise<void> {
     case "source-configure": {
       const sql = postgres(databaseUrlFromEnvironment(), { max: 1, prepare: false });
       try {
-        const result = await configurePilotSource(sql, command.url, { reviewed: command.reviewed });
+        const result = await configurePilotSource(sql, command.url, {
+          reviewed: command.reviewed,
+          displayName: command.displayName,
+        });
         console.log(JSON.stringify(result, null, 2));
       } finally {
         await sql.end();

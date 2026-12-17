@@ -67,7 +67,10 @@ async function seedFixture(itemCount = 1): Promise<Fixture> {
     insert into profiles (telegram_user_id, telegram_chat_id)
     values (${chatId}, ${chatId}) returning id
   `;
-  await sql`insert into sources (id, terms_status) values (${sourceId}, 'terms_not_found')`;
+  await sql`
+    insert into sources (id, terms_status, display_name)
+    values (${sourceId}, 'terms_not_found', 'Synthetic digest market')
+  `;
   const [store] = await sql<{ id: string }[]>`
     insert into stores (source_id, external_id, name, lat, lon)
     values (${sourceId}, 'STORE', 'Synthetic digest store', 45, 9) returning id
@@ -244,9 +247,9 @@ describeDatabase("digest repository", () => {
     expect(messageText).toContain("Condizione: Carta fedeltà obbligatoria");
     expect(messageText).toContain("Condizione: Massimo 3 confezioni");
     expect(messageText).toContain("Validità: 2026-12-10 – 2026-12-16");
-    expect(messageText).toContain(
-      "Negozi idonei: 1 — Synthetic digest store",
-    );
+    expect(messageText).toContain("Supermercato: Synthetic digest market");
+    expect(messageText).not.toContain("Synthetic digest store");
+    expect(messageText).not.toContain("Negozi");
     expect(deliveries[0]?.message_text).toContain(
       `⚠️ Copertura fonti: ${fixture.sourceId}: failed`,
     );

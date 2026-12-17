@@ -16,6 +16,7 @@ import {
   type WatchItem,
   type WatchPreference,
 } from "@volantini-watch/shared";
+import { equivalentOfferGroupKey } from "./offer-grouping.js";
 import { getProfile, listWatches, type WatchRecord } from "./owner-repository.js";
 
 type QuerySql = Sql | TransactionSql;
@@ -268,31 +269,6 @@ interface EquivalentMatchGroup {
   offers: OfferContext[];
 }
 
-function equivalentOfferGroupKey(offer: OfferContext, result: MatchResult): string {
-  return JSON.stringify([
-    offer.sourceId,
-    offer.aliasId,
-    result.outcome,
-    result.productId,
-    result.promotedFromAlternative,
-    result.targetMet,
-    offer.channel,
-    offer.basePriceCents,
-    offer.promoPriceCents,
-    offer.effectiveTotalPriceCents,
-    offer.unitPrice?.value ?? null,
-    offer.unitPrice?.unit ?? null,
-    offer.mechanicCode,
-    offer.paidQuantity,
-    offer.receivedQuantity,
-    offer.totalBaseQuantity,
-    offer.quantityUnit,
-    offer.validFrom,
-    offer.validTo,
-    offer.conditions,
-  ]);
-}
-
 /**
  * Fold store-specific rows describing the same commercial offer into one
  * presentation group while retaining the individual rows for historical scope.
@@ -305,7 +281,28 @@ function groupEquivalentMatches(
   for (const result of results) {
     const offer = offersById.get(result.offerId);
     if (!offer) continue;
-    const key = equivalentOfferGroupKey(offer, result);
+    const key = equivalentOfferGroupKey({
+      sourceId: offer.sourceId,
+      aliasId: offer.aliasId,
+      outcome: result.outcome,
+      productId: result.productId,
+      promotedFromAlternative: result.promotedFromAlternative,
+      targetMet: result.targetMet,
+      channel: offer.channel,
+      basePriceCents: offer.basePriceCents,
+      promoPriceCents: offer.promoPriceCents,
+      effectiveTotalPriceCents: offer.effectiveTotalPriceCents,
+      unitPriceValue: offer.unitPrice?.value ?? null,
+      unitPriceUnit: offer.unitPrice?.unit ?? null,
+      mechanicCode: offer.mechanicCode,
+      paidQuantity: offer.paidQuantity,
+      receivedQuantity: offer.receivedQuantity,
+      totalBaseQuantity: offer.totalBaseQuantity,
+      quantityUnit: offer.quantityUnit,
+      validFrom: offer.validFrom,
+      validTo: offer.validTo,
+      conditions: offer.conditions,
+    });
     const existing = groups.get(key);
     if (existing) {
       existing.offers.push(offer);

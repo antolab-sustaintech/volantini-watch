@@ -1,4 +1,5 @@
 import type { Sql, TransactionSql } from "postgres";
+import { equivalentOfferGroupKey } from "./offer-grouping.js";
 
 type QuerySql = Sql | TransactionSql;
 
@@ -12,7 +13,6 @@ async function withTransaction<T>(
 }
 import {
   canonicalProductIdentity,
-  haversineDistanceKm,
   normalizeProductText,
   romeCalendarDate,
   type ProductFacets,
@@ -737,22 +737,15 @@ export async function markWatchPurchased(
   return rows.length > 0;
 }
 
-export interface WatchOfferStore {
-  name: string;
-  city: string | null;
-  distanceKm: number | null;
-}
-
 export interface WatchOfferRecord {
   matchId: string;
   rawTitle: string;
-  sourceUrl: string;
   outcome: "direct" | "needs_verification" | "alternative";
   effectiveUnitPrice: number | null;
   unitPriceUnit: UnitPriceUnit | null;
   totalPriceCents: number;
   conditions: string[];
-  stores: WatchOfferStore[];
+  supermarketName: string;
 }
 
 export async function listOffersForWatch(
@@ -760,65 +753,81 @@ export async function listOffersForWatch(
   userId: string,
   watchId: string,
 ): Promise<WatchOfferRecord[]> {
-  const [origin] = await sql<{ lat: number; lon: number }[]>`
-    select centroid.lat, centroid.lon
-    from profiles profile
-    join cap_centroids centroid on centroid.cap = profile.cap
-    where profile.id = ${userId}
-  `;
   const rows = await sql<{
     match_id: string;
     raw_title: string;
-    source_url: string;
+    supermarket_name: string;
+    source_id: string;
+    alias_id: string;
+    product_id: string | null;
     outcome: "direct" | "needs_verification" | "alternative";
+    promoted_from_alternative: boolean;
+    target_met: boolean | null;
+    channel: "in_store" | "online";
     effective_unit_price: string | null;
     unit_price_unit: UnitPriceUnit | null;
     effective_total_price_cents: number | null;
     promo_price_cents: number | null;
     base_price_cents: number;
+    mechanic_code: string | null;
+    paid_quantity: number | null;
+    received_quantity: number | null;
+    total_base_quantity: string | null;
+    quantity_unit: string | null;
+    valid_from: string | null;
+    valid_to: string | null;
     conditions: string[];
-    stores: { name: string; city: string | null; lat: number; lon: number }[];
   }[]>`
-    select m.id as match_id, o.raw_title, p.source_url, m.outcome,
+    select m.id as match_id, o.raw_title,
+      coalesce(supermarket.display_name, supermarket.id) as supermarket_name,
+      supermarket.id as source_id, o.product_alias_id as alias_id, pa.product_id,
+      m.outcome, m.promoted_from_alternative, m.target_met, o.channel,
       o.effective_unit_price, o.unit_price_unit, o.effective_total_price_cents,
-      o.promo_price_cents, o.base_price_cents, o.conditions,
-      coalesce(
-        jsonb_agg(
-          jsonb_build_object('name', s.name, 'city', s.city, 'lat', s.lat, 'lon', s.lon)
-          order by s.name, s.city
-        ) filter (where s.id is not null),
-        '[]'::jsonb
-      ) as stores
+      o.promo_price_cents, o.base_price_cents, o.mechanic_code,
+      o.paid_quantity, o.received_quantity, o.total_base_quantity, o.quantity_unit,
+      o.valid_from::text as valid_from, o.valid_to::text as valid_to, o.conditions
     from watch_matches m
     join offers o on o.id = m.offer_id
     join publications p on p.id = o.publication_id
-    left join offer_stores os on os.offer_id = o.id
-    left join stores s on s.id = os.store_id
+    join product_aliases pa on pa.id = o.product_alias_id
+    join sources supermarket on supermarket.id = p.source_id
     where m.user_id = ${userId} and m.watch_id = ${watchId} and m.is_current
-    group by m.id, o.id, p.id
     order by m.outcome, o.effective_unit_price nulls last, o.raw_title, m.id
-    limit 50
   `;
-  return rows.map((row) => ({
+  const groups = new Map<string, typeof rows[number]>();
+  for (const row of rows) {
+    const key = equivalentOfferGroupKey({
+      sourceId: row.source_id,
+      aliasId: row.alias_id,
+      outcome: row.outcome,
+      productId: row.product_id,
+      promotedFromAlternative: row.promoted_from_alternative,
+      targetMet: row.target_met,
+      channel: row.channel,
+      basePriceCents: row.base_price_cents,
+      promoPriceCents: row.promo_price_cents,
+      effectiveTotalPriceCents: row.effective_total_price_cents,
+      unitPriceValue: row.effective_unit_price === null ? null : Number(row.effective_unit_price),
+      unitPriceUnit: row.unit_price_unit,
+      mechanicCode: row.mechanic_code,
+      paidQuantity: row.paid_quantity,
+      receivedQuantity: row.received_quantity,
+      totalBaseQuantity: row.total_base_quantity === null ? null : Number(row.total_base_quantity),
+      quantityUnit: row.quantity_unit,
+      validFrom: row.valid_from,
+      validTo: row.valid_to,
+      conditions: row.conditions,
+    });
+    if (!groups.has(key)) groups.set(key, row);
+  }
+  return [...groups.values()].slice(0, 50).map((row) => ({
     matchId: row.match_id,
     rawTitle: row.raw_title,
-    sourceUrl: row.source_url,
     outcome: row.outcome,
     effectiveUnitPrice: row.effective_unit_price === null ? null : Number(row.effective_unit_price),
     unitPriceUnit: row.unit_price_unit,
     totalPriceCents: row.effective_total_price_cents ?? row.promo_price_cents ?? row.base_price_cents,
     conditions: row.conditions,
-    stores: (Array.isArray(row.stores) ? row.stores : []).map((store) => ({
-      name: store.name,
-      city: store.city,
-      distanceKm: origin
-        ? Math.round(
-            haversineDistanceKm(
-              { latitude: origin.lat, longitude: origin.lon },
-              { latitude: store.lat, longitude: store.lon },
-            ) * 10,
-          ) / 10
-        : null,
-    })),
+    supermarketName: row.supermarket_name,
   }));
 }

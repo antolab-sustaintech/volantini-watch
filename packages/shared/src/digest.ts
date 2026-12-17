@@ -23,8 +23,7 @@ export interface DigestOfferItem {
   sourceUrl: string;
   targetMet: boolean | null;
   oneTime: boolean;
-  eligibleStoreCount?: number;
-  eligibleStoreNames?: string[];
+  supermarketName: string;
   promotedFromAlternative?: boolean;
 }
 
@@ -56,15 +55,7 @@ function itemText(item: DigestOfferItem): string {
   if (item.paidQuantity !== null || item.receivedQuantity !== null) {
     lines.push(it.digestQuantity(item.paidQuantity, item.receivedQuantity));
   }
-  if (item.eligibleStoreCount !== undefined && item.eligibleStoreCount > 0) {
-    const names = item.eligibleStoreNames?.filter((name) => name.length > 0) ?? [];
-    lines.push(names.length > 0
-      ? it.digestEligibleStoresNamed(
-          item.eligibleStoreCount,
-          names.map((name) => escapeTelegramHtml(short(name, 120))).join(", "),
-        )
-      : it.digestEligibleStores(item.eligibleStoreCount));
-  }
+  lines.push(it.digestSupermarket(escapeTelegramHtml(short(item.supermarketName, 120))));
   for (const condition of item.conditions) lines.push(it.digestCondition(escapeTelegramHtml(short(condition, 240))));
   if (item.validFrom || item.validTo) lines.push(it.digestValidity(item.validFrom, item.validTo));
   return lines.join("\n");

@@ -39,12 +39,12 @@ Two different situations; do not confuse them.
 The adapter knows one endpoint shape (`/services/istituzionale35/all-stores.json`, the store-selected flyer page, and the `digital-grid` JSON). Configure it once:
 
 ```sh
-pnpm source:configure https://<reviewed-host>            # records terms_not_found
-pnpm source:configure https://<reviewed-host> --reviewed # records an explicit review
+pnpm source:configure https://<reviewed-host> --name <supermarket>            # records terms_not_found
+pnpm source:configure https://<reviewed-host> --reviewed --name <supermarket> # records an explicit review
 pnpm scan --dry
 ```
 
-The command validates a plain HTTPS origin, fetches `/robots.txt`, refuses paths the adapter needs when they are disallowed, then persists `base_url`, `terms_status`, and `enabled` in `sources`. Nothing is written to the repository, and later runs read the host from the database.
+The command validates a plain HTTPS origin, fetches `/robots.txt`, refuses paths the adapter needs when they are disallowed, then persists `base_url`, `terms_status`, `display_name` (the user-facing supermarket label shown in offers and digests), and `enabled` in `sources`. Nothing is written to the repository, and later runs read the host from the database.
 
 ### B. Add a different retailer (new adapter)
 
@@ -72,8 +72,8 @@ No account, authenticated ecommerce flow, CAPTCHA, blocked endpoint, complete fl
 The reviewed host and terms state live in the `sources` table (`base_url`, `terms_status`, `terms_reviewed_at`), never in the repository, because retailer hostnames are generalized in this public document. Record them once with:
 
 ```sh
-pnpm source:configure <https origin>            # records terms_not_found
-pnpm source:configure <https origin> --reviewed # records an explicit review
+pnpm source:configure <https origin> --name <supermarket>            # records terms_not_found
+pnpm source:configure <https origin> --reviewed --name <supermarket> # records an explicit review
 ```
 
 The command fetches `robots.txt` and refuses to persist a host whose required paths are disallowed. It cannot judge whether automated collection is permitted: that stays a human decision encoded by `--reviewed`. A source marked `prohibited` keeps the adapter disabled. Scans never re-enable a source that an operator disabled.

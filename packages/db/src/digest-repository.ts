@@ -30,24 +30,11 @@ interface DigestItemRow {
   source_url: string;
   target_met: boolean | null;
   recurrence: "recurring" | "one_time";
-  eligible_store_count: number;
-  scope_key: string;
+  supermarket_name: string;
   promoted_from_alternative: boolean;
 }
 
-function scopeStoreIds(scopeKey: string): string[] {
-  if (!scopeKey.startsWith("stores:")) return [];
-  try {
-    const parsed: unknown = JSON.parse(scopeKey.slice("stores:".length));
-    return Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-function mapDigestItem(row: DigestItemRow, eligibleStoreNames: string[] = []): DigestOfferItem {
+function mapDigestItem(row: DigestItemRow): DigestOfferItem {
   return {
     alertEventId: row.alert_event_id,
     matchId: row.match_id,
@@ -69,8 +56,7 @@ function mapDigestItem(row: DigestItemRow, eligibleStoreNames: string[] = []): D
     sourceUrl: row.source_url,
     targetMet: row.target_met,
     oneTime: row.recurrence === "one_time",
-    eligibleStoreCount: row.eligible_store_count,
-    eligibleStoreNames,
+    supermarketName: row.supermarket_name,
     promotedFromAlternative: row.promoted_from_alternative,
   };
 }
@@ -82,12 +68,14 @@ async function unassignedAlertItems(sql: QuerySql, userId: string): Promise<Dige
       o.effective_total_price_cents, o.promo_price_cents, o.base_price_cents,
       o.effective_unit_price, o.unit_price_unit, o.paid_quantity, o.received_quantity,
       o.conditions, o.valid_from::text as valid_from, o.valid_to::text as valid_to, publication.source_url,
-      m.target_met, w.recurrence, m.eligible_store_count, ae.scope_key, m.promoted_from_alternative
+      m.target_met, w.recurrence, coalesce(supermarket.display_name, supermarket.id) as supermarket_name,
+      m.promoted_from_alternative
     from alert_events ae
     join watch_matches m on m.id = ae.match_id and m.user_id = ae.user_id
     join watch_items w on w.id = ae.watch_id and w.user_id = ae.user_id
     join offers o on o.id = m.offer_id
     join publications publication on publication.id = o.publication_id
+    join sources supermarket on supermarket.id = publication.source_id
     join product_aliases pa on pa.id = o.product_alias_id
     left join products p on p.id = pa.product_id
     where ae.user_id = ${userId}
@@ -97,25 +85,7 @@ async function unassignedAlertItems(sql: QuerySql, userId: string): Promise<Dige
     order by case m.outcome when 'direct' then 0 when 'needs_verification' then 1 else 2 end,
       ae.created_at, ae.id
   `;
-  const storeIds = [...new Set(rows.flatMap((row) => scopeStoreIds(row.scope_key)))];
-  const storeRows = storeIds.length === 0
-    ? []
-    : await sql<{ id: string; name: string; city: string | null }[]>`
-        select id, name, city from stores where id in ${sql(storeIds)}
-      `;
-  const storeNames = new Map(
-    storeRows.map((store) => [
-      store.id,
-      store.city ? `${store.name} (${store.city})` : store.name,
-    ]),
-  );
-  return rows.map((row) =>
-    mapDigestItem(
-      row,
-      scopeStoreIds(row.scope_key)
-        .map((storeId) => storeNames.get(storeId))
-        .filter((name): name is string => name !== undefined),
-    ));
+  return rows.map(mapDigestItem);
 }
 
 export async function coverageWarnings(sql: QuerySql, checkIds: string[]): Promise<string[]> {

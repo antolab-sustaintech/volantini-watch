@@ -114,16 +114,26 @@ export async function readSourceConfig(
 
 export async function configureSource(
   sql: Sql,
-  input: { sourceId: string; baseUrl: string; termsStatus: SourceBootstrap["termsStatus"]; enabled: boolean },
+  input: {
+    sourceId: string;
+    baseUrl: string;
+    termsStatus: SourceBootstrap["termsStatus"];
+    enabled: boolean;
+    displayName?: string | null;
+  },
 ): Promise<void> {
   await sql`
-    insert into sources (id, enabled, terms_status, base_url, terms_reviewed_at)
-    values (${input.sourceId}, ${input.enabled}, ${input.termsStatus}, ${input.baseUrl}, now())
+    insert into sources (id, enabled, terms_status, base_url, terms_reviewed_at, display_name)
+    values (
+      ${input.sourceId}, ${input.enabled}, ${input.termsStatus}, ${input.baseUrl}, now(),
+      ${input.displayName ?? null}
+    )
     on conflict (id) do update set
       enabled = excluded.enabled,
       terms_status = excluded.terms_status,
       base_url = excluded.base_url,
-      terms_reviewed_at = now()
+      terms_reviewed_at = now(),
+      display_name = coalesce(excluded.display_name, sources.display_name)
   `;
 }
 

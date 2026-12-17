@@ -3,6 +3,7 @@ import postgres, { type Sql } from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { migrateDatabase } from "./migrate.js";
 import {
+  configureSource,
   ensureSource,
   markPublicationContentVerified,
   persistChangedPublication,
@@ -488,6 +489,26 @@ describeDatabase("PostgreSQL repository idempotency", () => {
     expect(offerCount?.count).toBe(501);
     expect(aliasCount?.count).toBe(501);
     expect(scopeCount?.count).toBe(501);
+  });
+
+  it("persists a supermarket display name and preserves it when omitted", async () => {
+    const input = {
+      sourceId: "pilot-chain",
+      baseUrl: "https://source.invalid",
+      termsStatus: "terms_not_found" as const,
+      enabled: true,
+    };
+    await configureSource(sql, { ...input, displayName: "Synthetic market" });
+    const [named] = await sql<{ display_name: string | null }[]>`
+      select display_name from sources where id = 'pilot-chain'
+    `;
+    expect(named?.display_name).toBe("Synthetic market");
+
+    await configureSource(sql, input);
+    const [preserved] = await sql<{ display_name: string | null }[]>`
+      select display_name from sources where id = 'pilot-chain'
+    `;
+    expect(preserved?.display_name).toBe("Synthetic market");
   });
 
   it("enables RLS without creating public policies", async () => {

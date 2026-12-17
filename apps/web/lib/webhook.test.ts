@@ -111,7 +111,8 @@ describeDatabase("Telegram webhook processing", () => {
     await processTelegramUpdate(sql, messageUpdate(8, 1001, "/start"), "1001");
     const sourceId = "webhook-generic-source";
     await sql`
-      insert into sources (id, terms_status) values (${sourceId}, 'terms_not_found')
+      insert into sources (id, terms_status, display_name)
+      values (${sourceId}, 'terms_not_found', 'Synthetic chain')
       on conflict (id) do nothing
     `;
     await sql`
@@ -152,6 +153,32 @@ describeDatabase("Telegram webhook processing", () => {
     await sql`
       insert into offer_stores (offer_id, store_id) values (${offer!.id}, ${store!.id})
     `;
+    const [secondStore] = await sql<{ id: string }[]>`
+      insert into stores (source_id, external_id, name, city, lat, lon)
+      values (
+        ${sourceId}, 'WEBHOOK-STORE-TWO', 'Synthetic webhook store two', 'Synthetic city two', 45.02, 9.01
+      ) returning id
+    `;
+    const [secondPublication] = await sql<{ id: string }[]>`
+      insert into publications (source_id, store_id, external_id, title, source_url)
+      values (
+        ${sourceId}, ${secondStore!.id}, 'WEBHOOK-PUB-TWO', 'Synthetic publication two',
+        'https://example.invalid/webhook-publication-two'
+      ) returning id
+    `;
+    const [secondOffer] = await sql<{ id: string }[]>`
+      insert into offers (
+        publication_id, product_alias_id, source_offer_id, product_code, raw_title,
+        base_price_cents, effective_total_price_cents, offer_key, valid_from, valid_to
+      ) values (
+        ${secondPublication!.id}, ${alias!.id}, 'WEBHOOK-OFFER-TWO', 'WEBHOOK-ITEM',
+        'Synthetic stored category offer 500 g', 199, 199, 'webhook-offer-key-two',
+        '2020-01-01', '2099-12-31'
+      ) returning id
+    `;
+    await sql`
+      insert into offer_stores (offer_id, store_id) values (${secondOffer!.id}, ${secondStore!.id})
+    `;
 
     const created = await processTelegramUpdate(
       sql,
@@ -169,11 +196,13 @@ describeDatabase("Telegram webhook processing", () => {
       messageUpdate(51, 1001, `/offers ${watch!.id}`),
       "1001",
     );
-    expect(offers.message?.text).toContain("Synthetic stored category offer 500 g");
+    expect(offers.message?.text.split("Synthetic stored category offer 500 g")).toHaveLength(2);
     expect(offers.message?.text).toContain("[direct]");
-    expect(offers.message?.text).toContain(
-      "Negozi: Synthetic webhook store (Synthetic city, 1,1 km)",
-    );
+    expect(offers.message?.text).toContain("— Synthetic chain");
+    expect(offers.message?.text).not.toContain("Negozi");
+    expect(offers.message?.text).not.toContain("Synthetic webhook store");
+    expect(offers.message?.text).not.toContain("Synthetic city");
+    expect(offers.message?.text).not.toContain(" km");
     expect(offers.message?.text).not.toContain("<a href=");
   });
 });

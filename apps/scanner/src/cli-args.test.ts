@@ -43,12 +43,22 @@ describe("parseCliArgs", () => {
       kind: "source-configure",
       url: "https://source.invalid",
       reviewed: false,
+      displayName: null,
     });
-    expect(parseCliArgs(["source:configure", "https://source.invalid", "--reviewed"])).toEqual({
+    expect(parseCliArgs([
+      "source:configure",
+      "https://source.invalid",
+      "--reviewed",
+      "--name",
+      "  Synthetic market  ",
+    ])).toEqual({
       kind: "source-configure",
       url: "https://source.invalid",
       reviewed: true,
+      displayName: "Synthetic market",
     });
     expect(() => parseCliArgs(["source:configure"])).toThrow(/requires the reviewed source URL/);
+    expect(() => parseCliArgs(["source:configure", "https://source.invalid", "--name"]))
+      .toThrow(/requires a non-empty supermarket name/);
   });
 });

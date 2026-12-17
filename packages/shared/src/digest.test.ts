@@ -24,6 +24,7 @@ function item(overrides: Partial<DigestOfferItem> = {}): DigestOfferItem {
     sourceUrl: "https://example.invalid/offerta-sintetica",
     targetMet: false,
     oneTime: false,
+    supermarketName: "Supermercato sintetico",
     ...overrides,
   };
 }
@@ -67,8 +68,8 @@ describe("renderDigest", () => {
   it("puts each actionable candidate in its own message with only its own buttons", () => {
     const drafts = renderDigest(
       [
-        item({ matchId: "match-75cl", outcome: "needs_verification", rawTitle: "Prodotto 75 cl", eligibleStoreCount: 1 }),
-        item({ matchId: "match-33cl", outcome: "needs_verification", rawTitle: "Prodotto 33 cl", eligibleStoreCount: 1 }),
+        item({ matchId: "match-75cl", outcome: "needs_verification", rawTitle: "Prodotto 75 cl" }),
+        item({ matchId: "match-33cl", outcome: "needs_verification", rawTitle: "Prodotto 33 cl" }),
       ],
       "2026-12-15",
       ["pilot-chain: partial"],
@@ -109,7 +110,6 @@ describe("renderDigest", () => {
           validFrom: "2026-12-10",
           validTo: "2026-12-16",
           targetMet: true,
-          eligibleStoreCount: 1,
         }),
       ],
       "2026-12-10",
@@ -124,27 +124,26 @@ describe("renderDigest", () => {
     expect(text).not.toContain("offerta-sintetica");
     expect(text).toContain("1,2346 EUR/kg");
     expect(text).toContain("Quantità: paghi 2, ricevi 3");
-    expect(text).toContain("Negozi idonei: 1");
+    expect(text).toContain("Supermercato: Supermercato sintetico");
+    expect(text).not.toContain("Negozi");
     expect(text).toContain("Condizione: Tessera fedeltà sintetica");
     expect(text).toContain("Condizione: Spesa minima 20 €");
     expect(text).toContain("Validità: 2026-12-10 – 2026-12-16");
   });
 
-  it("prints eligible shop names when supplied and escapes them", () => {
+  it("prints and escapes the supermarket name without store locations", () => {
     const drafts = renderDigest(
       [
         item({
-          eligibleStoreCount: 2,
-          eligibleStoreNames: ["Negozio <Centro>", "Negozio Nord (BG)"],
+          supermarketName: "Mercato <Centro>",
         }),
       ],
       "2026-12-10",
       [],
     );
 
-    expect(drafts[0]?.text).toContain(
-      "Negozi idonei: 2 — Negozio &lt;Centro&gt;, Negozio Nord (BG)",
-    );
+    expect(drafts[0]?.text).toContain("Supermercato: Mercato &lt;Centro&gt;");
+    expect(drafts[0]?.text).not.toContain("Negozi");
   });
 
   it("adds the purchased callback only to one-time direct offers", () => {

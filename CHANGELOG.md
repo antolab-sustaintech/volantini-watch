@@ -34,9 +34,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Scheduled scanner workflow with migrations, required-secret checks, concurrency control, timeout, and log-safe operational scan summaries that exclude offer samples, source titles, diagnostic filters, and raw errors.
 - Cross-store alert grouping for equivalent offers, with a new alert only when availability changes.
 - Log-safe scanner timing metrics for source fetching, offer mapping, persistence, matching, and Telegram delivery.
+- User-facing supermarket labels in `sources.display_name`, configurable with `pnpm source:configure --name <supermarket>`.
 
 ### Fixed
 
+- `/offers` groups equivalent store-specific rows into one commercial offer and shows the supermarket name instead of store locations or distances. Daily digests likewise show the supermarket name instead of eligible-store details.
 - Changed-publication offer persistence now locks the publication and batches aliases, offers, observations, supersession, scopes, and content pages instead of opening one transaction per offer. The final publication run and content checkpoint commit atomically, failed batches roll back without replacing prior checkpoints, and concurrent writers serialize without duplicate rows; this removes the per-offer round-trip cost that caused scheduled scans to exceed the workflow timeout.
 - Publication source URLs are unique per store rather than globally, so store-specific publications that share a linked URL are collected instead of failing on the BER publication row.
 - Inconsistent source pagination now retries a complete publication snapshot with at most three attempts without checkpointing partial content; fetch and persistence failures record the publication run as failed while preserving prior coverage.

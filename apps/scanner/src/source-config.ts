@@ -38,7 +38,7 @@ export function normalizeSourceOrigin(rawUrl: string): string {
 export async function configurePilotSource(
   sql: Sql,
   rawUrl: string,
-  options: { reviewed: boolean },
+  options: { reviewed: boolean; displayName?: string | null },
 ): Promise<SourceConfigurationResult> {
   const baseUrl = normalizeSourceOrigin(rawUrl);
   const adapter = new PilotChainAdapter({ baseUrl, minIntervalMs: 1500, maxRetries: 1 });
@@ -49,6 +49,12 @@ export async function configurePilotSource(
   }
   const termsStatus: SourceTermsStatus = options.reviewed ? "reviewed" : "terms_not_found";
   await ensureSource(sql, pilotSourceId);
-  await configureSource(sql, { sourceId: pilotSourceId, baseUrl, termsStatus, enabled: true });
+  await configureSource(sql, {
+    sourceId: pilotSourceId,
+    baseUrl,
+    termsStatus,
+    enabled: true,
+    displayName: options.displayName?.trim() || null,
+  });
   return { sourceId: pilotSourceId, baseUrl, termsStatus, enabled: true, checkedPaths };
 }
